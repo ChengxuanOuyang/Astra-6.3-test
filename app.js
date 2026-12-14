@@ -48,7 +48,7 @@ function layout(){
   $('header').innerHTML=`<div class="wrap bar"><button class="brand" data-do="nav0">${crest}<span>CAMELOT<small>F1  TRADE  DESK</small></span></button><nav>${pages.map(([k,t],i)=>btn('nav'+i,t,k,i===page?'selected':'')).join('')}</nav><div class="actions">${btn('safe',demo?'退出演示':'数据中心','data','plain')}<button data-do="advice" aria-label="查看待办" class="bell">${ic('bell')}${a.pending.length||!a.qty?'<i></i>':''}</button><button data-do="companions" title="英灵图鉴与偏好" aria-label="英灵图鉴与偏好">${avatar()}</button></div></div>`;
   const [k,t,eng]=pages[page];
   const command=['budget','buys','orders','costs','export','quotes'][page];
-  const hero=page?`<div class="mini wrap"><div><div class="eyebrow">CAMELOT &nbsp; / &nbsp; 0${page+1} &nbsp; ${eng}</div><h1>${t}</h1></div>${btn(command,page===4?'导出报表':'新增'+labels[command],page===4?'download':'add','primary')}</div>`:
+  const hero=page?`<div class="mini wrap"><div class="chapter"><button class="guideIcon" data-do="companions" aria-label="英灵图鉴">${avatar([0,1,3,5,8,7][page])}</button><div><div class="eyebrow">CAMELOT &nbsp; / &nbsp; 0${page+1} &nbsp; ${eng}</div><h1>${t}</h1></div></div>${btn(command,page===4?'导出报表':'新增'+labels[command],page===4?'download':'add','primary')}</div>`:
    `<div class="wrap headline"><div class="eyebrow"><i></i> BATCH &nbsp; 01 <b></b> 试运营 &nbsp;·&nbsp; ${p.qty} 盒</div>
    <h1>2026 Topps Chrome F1</h1><em>LogoFractor Edition</em>
    <div class="cta">${btn('orders','新建订单','add','primary')}${btn('plan','调整预算','adjust')}${btn('movie','批次推演','play','ghost')}</div></div>`;
@@ -56,7 +56,7 @@ function layout(){
   <div class="wrap content">${demo?'<div class="notice">当前为虚构演示，修改不会写入正式账本。'+btn('safe','退出演示')+'</div>':readOnly?'<div class="notice">浏览器未开放本地存储，修改只在本次会话生效，请及时备份。</div>':''}
   ${[overview,inventory,orders,costs,report,market][page](p,b,a)}</div>`;
   $('footer').innerHTML=`<div class="wrap"><span>✧ &nbsp; CAMELOT &nbsp; / &nbsp; LF-01</span><span>${demo?'演示账本':readOnly?'临时会话':'本机账本'} &nbsp; · &nbsp; CNY &nbsp; · &nbsp; ${btn('guide','指标口径与帮助')}</span></div>`;
-  document.querySelector('nav .selected')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  const activeNav=document.querySelector('nav .selected');if(activeNav&&innerWidth<870)$('nav').scrollLeft=activeNav.offsetLeft-innerWidth/2;
   $('#hint').style.display='none';
 }
 function overview(p,b,a){
@@ -129,7 +129,7 @@ function inventory(p,b,a){
  return `<div class="deck">${card('实际入库',a.qty+' 盒','计划 '+p.qty+' 盒','box')+card('可售库存',a.available+' 盒','占用 '+a.occupied+' 盒','orders','accent')+card('加权采购单价',money(a.qty?a.unit:null),'实付及分摊费用','coin')+card('未结转货值',money(a.cashCost-a.cogs),'含履约中库存','wallet')}</div>
  <section class="panel">${title('采购与凭证',downloadButton())}${table(['入库日期','供应方','盒封','数量','采购单价','实付汇率','附加费','采购成本','操作'],sorted(db.buys).map(x=>[dt(x.date),esc(x.channel),esc(x.seal),x.qty,'£'+fmt(x.gbp),x.fx,money(x.extra),money(F.landed(x)),actions('buys',x)]),'请按真实小票登记入库，预算中的盒数不会自动入账。')}</section>
  ${brief(a,p,b)}<section class="panel">${title('定价与盈亏试算',btn('plan','调整预算','adjust','plain'))}
- <div class="slider"><span>成交单价</span><input aria-label="模拟成交单价" id="priceTest" type="range" min="0" max="${Math.max(4000,p.list*1.6,p.price*1.6)}" step="1" value="${p.price}"><b id="trial"></b></div>
+ <div class="slider"><span>成交单价</span><input aria-label="模拟成交单价" id="priceTest" type="range" min="0" max="${Math.max(4000,p.list*1.6,p.price*1.6)}" step="1" value="${p.price}"><b id="trial">${money(p.price)}</b></div>
  <div id="trialTable">${sensitivity(p,p.price)}</div><p class="fine">拖动只改变试算。按预算数量、采购单价和费率比较，不会改写历史订单。</p></section>`
 }
 function sensitivity(p,price){
@@ -139,8 +139,9 @@ function sensitivity(p,price){
  }));
 }
 function orderTable(rows){
- return table(['订单号 / 时间','平台','盒数','实际单价','订单金额','履约状态','实收','操作'],rows.map(r=>[
- `<b>${esc(r.number)}</b><small>${dt(r.date)}</small>`,esc(r.channel),r.qty,money(r.price),money(F.gross(r)),chip(F.stage(r),F.checked(r)?'good':F.active(r)?'warn':''),money(r.received),actions('orders',r)
+ const unit=F.report(db).unit;
+ return table(['订单号 / 时间','平台','盒数','实际单价','订单金额','履约状态','实收','订单贡献','操作'],rows.map(r=>[
+ `<b>${esc(r.number)}</b><small>${dt(r.date)}</small>`,esc(r.channel),r.qty,money(r.price),money(F.gross(r)),chip(F.stage(r),F.checked(r)?'good':F.active(r)?'warn':''),money(r.received),F.checked(r)?money(F.revenue(r)-r.fee-r.delivery-unit*r.qty):'—',actions('orders',r)
  ]),'暂无匹配订单。可从右上角「数据中心」打开演示账本。')
 }
 const filtered=()=>sorted(db.orders).filter(x=>(!filter||F.stage(x)===filter)&&[x.channel,x.number,x.buyer,x.tracking,x.note].join(' ').toLowerCase().includes(q.toLowerCase()));
@@ -230,8 +231,8 @@ function form(k,id){
     if(e){dirty=true;touched.add(e.target.name)}
     const o=readForm(form);let t='';
     if(k==='orders'){
-      if(!id&&!touched.has('fee'))form.elements.fee.value=o.fee=F.round(o.price*o.qty*p.rate/100);
-      if(!id&&!touched.has('delivery'))form.elements.delivery.value=o.delivery=F.round(o.qty*(p.ship+p.pack));
+      if(!id&&!touched.has('fee'))form.elements.fee.value=o.fee=F.active(o)?F.round(o.price*o.qty*p.rate/100):0;
+      if(!id&&!touched.has('delivery'))form.elements.delivery.value=o.delivery=F.active(o)?F.round(o.qty*(p.ship+p.pack)):0;
       t='订单 '+money(F.gross(o))+'　应收 '+money(F.expected(o))+'　'+(o.received==null?F.stage(o):'差额 '+money(o.received-F.expected(o)));
     }
     if(k==='plan'&&o.qty&&o.rate<100){const b=F.budget(o);t='保本 '+money(b.breakeven)+' / 盒　预计利润 '+money(b.profit)}
@@ -297,9 +298,10 @@ function dataCenter(){
 }
 function backup(){download('Camelot-backup-'+today()+'-v'+db.revision+'.json',JSON.stringify(db),'application/json')}
 function exportCSV(){
+ const unit=F.report(db).unit;
  const a=F.report(db,start,end);
  const arr=page===1?[['入库日期','商店','票号','封膜','盒数','单价GBP','汇率','附加费','总成本','凭证','备注'],...db.buys.map(x=>[x.date,x.channel,x.ref,x.seal,x.qty,x.gbp,x.fx,x.extra,F.landed(x),x.file?.name,x.note])]:
- page===2?[['订单','平台','买家','获客','盒数','单价','总价','状态','下单','付款','发货','到货','结款','评价','快递','退款','扣费','运包','应收','实收','差额','凭证','备注'],...filtered().map(x=>[x.number,x.channel,x.buyer,x.source,x.qty,x.price,F.gross(x),F.stage(x),x.date,x.paid,x.shipped,x.delivered,x.settled,x.review,x.tracking,x.refund,x.fee,x.delivery,F.expected(x),x.received,x.received===null?'':F.round(x.received-F.expected(x)),x.file?.name,x.note])]:
+ page===2?[['订单','平台','买家','获客','盒数','单价','总价','状态','下单','付款','发货','到货','结款','评价','快递','退款','扣费','运包','应收','实收','差额','订单贡献','凭证','备注'],...filtered().map(x=>[x.number,x.channel,x.buyer,x.source,x.qty,x.price,F.gross(x),F.stage(x),x.date,x.paid,x.shipped,x.delivered,x.settled,x.review,x.tracking,x.refund,x.fee,x.delivery,F.expected(x),x.received,x.received===null?'':F.round(x.received-F.expected(x)),F.checked(x)?F.round(F.revenue(x)-x.fee-x.delivery-unit*x.qty):'',x.file?.name,x.note])]:
  page===3?[['日期','平台','类型','金额','备注','凭证'],...db.costs.filter(x=>(!start||x.date>=start)&&(!end||x.date<=end)).map(x=>[x.date,x.channel,x.kind,x.amount,x.note,x.file?.name])]:
  page===5?[['日期','平台','盒封','类型','币种','单盒价格','证据','说明'],...[...markets,...db.quotes].map(x=>[x.date,x.channel,x.seal,x.kind,x.currency,x.price,x.url,x.note])]:
  [['财务报表',start||'全部',end||'至今'],['损益','人民币'],...statements(a),[],['现金','人民币'],...cashLines(a),[],...indicators(a)];
