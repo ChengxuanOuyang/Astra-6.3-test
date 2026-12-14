@@ -104,3 +104,15 @@ form .row:last-child{margin-top:22px}
 @media(min-width:941px){.collapsed{--side:0px}.collapsed aside{display:none}}
 @media(max-width:720px){.grid{grid-template-columns:100%;margin-top:14px}.hero{background-position:62% center;padding:22px 16px;min-height:244px}.hero:before{background:linear-gradient(90deg,#e1f1ff 0%,#e1f1ffcc 40%,transparent 77%)}.hero h1{font-size:25px;max-width:55%}.hero p{max-width:52%;margin-bottom:16px}.hero small{font-size:9px;letter-spacing:1px}.serial,header time,.sep,header .muted{display:none}.tabs{gap:16px}.tag{padding:3px 6px}.row{gap:8px}.btn,.plain{padding:10px 12px}.item{font-size:14px}.hero{background-size:auto 100%;background-position:76% center}.hero h1{font-size:22px}.hero .btn{padding:10px 14px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+.focus{align-self:stretch;display:flex;flex-direction:column;justify-content:space-between}
+.presets{display:flex;gap:4px;background:#f2f6fc;border-radius:8px;align-self:center;padding:4px;margin:15px 0 4px}
+.presets button{color:#657592;font-size:13px;padding:5px 14px;border-radius:6px}
+.presets button.on{background:white;color:var(--blue);box-shadow:0 2px 4px #153b8212}
+.controls{margin-top:12px}
+.hero h1{max-width:49%;overflow-wrap:anywhere}
+dialog{overflow-wrap:anywhere}
+#boot article{pointer-events:none}
+@media(max-width:720px){.hero{background-position:61% center}.hero h1{max-width:60%}header button[aria-label="查找"]{margin-left:auto}.hero:before{background:linear-gradient(90deg,#e1f1ff 0%,#e1f1ffce 39%,transparent 68%)}}
+.bars{gap:4px}
+.bars div{min-width:0;font-size:11px}
+@media(max-width:1120px){.presets button{padding:5px 9px}.controls{gap:8px}.controls .btn{min-width:135px}}
