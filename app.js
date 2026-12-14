@@ -192,3 +192,241 @@ function market(){
  <section class="panel">${title('实体卡店与行情工具')}<div class="shops">${links.map(([s,t,u])=>`<a href="${u}" target="_blank" rel="noopener noreferrer">${s} ↗<small>${t}</small></a>`).join('')}</div><p class="fine">门店是否接收该款整盒需先询问。报价、缺货与已售分开记录，不拼接成成交趋势。</p></section>`
 }
 
+
+const panel=$('#panel');
+function drawer(name,body,sub='CAMELOT   /   LF-01'){
+  dirty=false;
+  panel.innerHTML=`<div class="drawerHead"><small>${esc(sub)}</small>${btn('close','关闭','x','plain')}<h2>${esc(name)}</h2></div><div class="drawerBody">${body}</div>`;
+  if(!panel.open)panel.showModal();panel.scrollTop=0;
+}
+function closePanel(force=false){if(!force&&dirty&&!confirm('放弃尚未保存的修改？'))return;panel.close();dirty=false}
+panel.oncancel=e=>{e.preventDefault();closePanel()};
+const platforms=['闲鱼','小红书','卡淘','eBay','线下卡店','微信','其他'];
+function form(k,id){
+  const p=db.plan,original=id?db[k].find(x=>x.id===id):null;
+  let r=original||({plan:p,orders:{date:now(),qty:1,channel:'闲鱼',price:p.price,fee:F.round(p.price*p.rate/100),refund:0,delivery:p.ship+p.pack,issue:'正常',source:'自然'},
+    buys:{date:today(),qty:1,gbp:p.gbp,fx:p.fx,extra:0},costs:{date:today(),channel:'闲鱼'},quotes:{date:today()}})[k];
+  editing={k,id,r};
+  function field(key,label,type='number',extra='',optional=false){
+    const attrs=`name="${key}" ${optional?'':'required'} ${extra}`,v=esc(r[key]??'');
+    return `<label>${label}${Array.isArray(type)?`<select ${attrs}>${options(type,r[key])}</select>`:`<input ${attrs} type="${type}" value="${v}" ${type==='number'?'min="0" step="any"':type==='text'?'maxlength="220"':''}>`}</label>`;
+  }
+  const txt=(key,label,op=false)=>field(key,label,'text','',op),date=()=>field('date','日期','date'),platform=()=>field('channel','平台','text','list="platforms"'),group=t=>'<h3>'+t+'</h3>';
+  const quantity=()=>field('qty','数量（盒）'),price=()=>field('gbp','采购单价（£）')+field('fx','有效汇率（¥ / £）');
+  const opt=(key,label)=>field(key,label,'datetime-local','',true);
+  let parts='';
+  if(k==='plan')parts=group('01  /  采购参数')+quantity()+price()+field('fixed','批次杂费（¥）')+group('02  /  试挂与成交')+field('list','试挂单价（¥）')+field('price','预算成交单价（¥）')+group('03  /  销售费用')+field('rate','平台费率（%）')+field('ship','运费 / 盒（¥）')+field('pack','包材 / 盒（¥）')+field('loss','售后准备 / 盒（¥）');
+  if(k==='buys')parts=date()+txt('channel','商店 / 供应方')+quantity()+field('seal','盒封状态',['待核实','原封','未封盒','店拆盒封'])+price()+field('extra','整笔附加成本（¥）')+txt('ref','采购小票号',true);
+  if(k==='costs')parts=date()+platform()+field('kind','支出类别',['广告','售后损失','仓储','平台服务','其他'])+field('amount','实付金额（¥）')+`<p class="full fine">订单已扣的平台费、运费及采购附加成本请勿重复登记。广告费用请与订单平台名称保持一致。</p>`;
+  if(k==='quotes')parts=date()+platform()+field('kind','价格类型',['已售','挂牌','首发','缺货','聚合'])+field('seal','盒封',['标称原封','确认原封','未封盒','店拆盒封','未核实'])+field('currency','币种',['CNY','GBP','USD'])+field('price','每盒价格')+field('url','证据链接','url');
+  if(k==='orders')parts=group('01  /  订单信息')+platform()+txt('number','平台订单号')+txt('buyer','买家代号（用于去重）')+field('source','获客来源',['自然','广告','转介绍'])+quantity()+field('price','实际成交单价（¥）')+field('date','下单时间','datetime-local')+field('issue','订单状态',['正常','售后中','取消','已退回'])+
+    group('02  /  履约进度 · 发生后再填')+opt('paid','付款时间')+opt('shipped','发货时间')+opt('delivered','到货时间')+opt('settled','结款时间')+opt('review','评价时间')+txt('tracking','快递及物流单号',true)+group('03  /  结款核对 · 整单人民币')+field('refund','退款')+field('fee','平台实际扣费')+field('delivery','实际运费与包材')+field('received','平台净到账','number','',true)+
+    '<small class="full">扣费和运包费按预算预填，请结款前核对。平台净到账 = 成交总额 − 退款 − 平台扣费。</small>';
+  if(k!=='plan')parts+=txt('note','备注（选填）',true);
+  if(!['quotes','plan'].includes(k))parts+=`<label class="full">凭证 · PNG / JPG / WebP / PDF，限 8 MB<input type="file" name="receipt" accept="image/png,image/jpeg,image/webp,application/pdf"></label>${r.file?`<label class="full"><input type="checkbox" name="remove"> 移除已有凭证 · ${esc(r.file.name)}</label>`:''}`;
+  drawer((id?'编辑':'')+labels[k],`<form id="entry"><datalist id="platforms">${options(platforms)}</datalist><div class="formgrid">${parts}</div><div class="summary" id="calc"></div><p role="alert" class="error"></p><div class="bottom">${id?btn('delete','删除记录','','danger'):btn('close','取消')}<button type="submit" class="primary">${ic('spark')}保存${labels[k]}</button></div></form>`);
+  const form=$('#entry');let touched=new Set();
+  function recalc(e){
+    if(e){dirty=true;touched.add(e.target.name)}
+    const o=readForm(form);let t='';
+    if(k==='orders'){
+      if(!id&&!touched.has('fee'))form.elements.fee.value=o.fee=F.round(o.price*o.qty*p.rate/100);
+      if(!id&&!touched.has('delivery'))form.elements.delivery.value=o.delivery=F.round(o.qty*(p.ship+p.pack));
+      t='订单 '+money(F.gross(o))+'　应收 '+money(F.expected(o))+'　'+(o.received==null?F.stage(o):'差额 '+money(o.received-F.expected(o)));
+    }
+    if(k==='plan'&&o.qty&&o.rate<100){const b=F.budget(o);t='保本 '+money(b.breakeven)+' / 盒　预计利润 '+money(b.profit)}
+    if(k==='buys')t='合计入库成本　'+money(F.landed(o));
+    $('#calc').textContent=t;
+  }
+  recalc();form.oninput=recalc;form.onsubmit=async e=>{
+    e.preventDefault();const submit=form.querySelector('[type=submit]');submit.disabled=true;
+    try{
+      const data=readForm(form),next={...db};
+      if(k==='plan')next.plan=data;
+      else{
+        data.id=id||crypto.randomUUID();
+        if(r.file&&!form.elements.remove?.checked)data.file=r.file;
+        const file=form.elements.receipt?.files[0];
+        if(file){
+          if(file.size>8388608)throw Error('文件超过 8 MB。请压缩后重试。');
+          data.file={name:file.name,data:await asData(file)};
+        }
+        next[k]=id?db[k].map(x=>x.id===id?data:x):[data,...db[k]];
+      }
+      await commit(next,(id?'编辑':'保存')+labels[k]);closePanel(true);if(k==='orders'||k==='buys')live=true;
+      if(k==='orders'){filter='';q=''}layout();notify(labels[k]+'已保存');
+    }catch(err){$('.error').textContent=err.message;$('.error').scrollIntoView({block:'nearest'})}finally{submit.disabled=false}
+  }
+}
+function readForm(f){
+  const obj={};
+  for(const input of f.elements){
+    if(!input.name||['checkbox','file'].includes(input.type))continue;
+    obj[input.name]=input.type==='number'?(input.value===''?null:Number(input.value)):input.value.trim();
+  }return obj;
+}
+function asData(file){return new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(fr.result);fr.onerror=no;fr.readAsDataURL(file)})}
+async function commit(next,reason){
+  next={...next,revision:db.revision+1,history:[{date:now(),reason},...db.history].slice(0,80)};
+  F.validate(next);
+  if(!demo&&!readOnly)await new Promise((ok,no)=>{
+    const tx=storage.transaction('store','readwrite'),store=tx.objectStore('store');
+    tx.oncomplete=ok;tx.onabort=()=>no(Error('写入失败或其他窗口已修改账本，请刷新后重试。'));
+    const request=store.get('current');
+    request.onsuccess=()=>{if((request.result?.revision??0)!==db.revision){tx.abort();return}store.put(next,'current')};
+  });
+  db=next;
+}
+function download(file,content,type){
+  const url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');
+  a.href=url;a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+function dataCenter(){
+  drawer('数据中心',`<h3>本地账本 · 第 ${db.revision} 版</h3><p>当前有 ${db.buys.length} 笔采购、${db.orders.length} 笔订单和 ${db.costs.length} 笔费用。账本与凭证只保存在此浏览器。换电脑或移动文件前请备份。</p>
+   <div class="toolbar">${btn('backup','备份完整账本','download','primary')}<label class="file">恢复备份<input hidden id="restore" type="file" accept=".json"></label></div>
+   <p class="fine">备份含原始凭证，未加密。仅通过私人渠道传递。两台电脑请轮流编辑，恢复会替换本机数据，无自动合并。</p>
+   <h3>演示与设置</h3><div class="toolbar">${btn('demo','进入演示账本','play')}${btn('companions','英灵与动效','moon')}</div>
+   <p class="fine">演示含虚构订单，不会改动正式数据。</p><h3>最近变更</h3>${table(['时间','操作'],db.history.slice(0,12).map(x=>[dt(x.date),esc(x.reason)]),'还没有变更。')}`);
+  $('#restore').onchange=async e=>{
+    try{
+      const next=F.validate(JSON.parse(await e.target.files[0].text()));
+      if(!confirm('将用备份中的 '+next.orders.length+' 笔订单替换本机全部数据。系统会先下载当前备份。继续？'))return;
+      backup();await commit({...next,history:next.history},'恢复备份');closePanel(true);live=true;layout();notify('已恢复备份');
+    }catch(err){notify('恢复失败 · '+err.message)}
+  }
+}
+function backup(){download('Camelot-backup-'+today()+'-v'+db.revision+'.json',JSON.stringify(db),'application/json')}
+function exportCSV(){
+ const a=F.report(db,start,end);
+ const arr=page===1?[['入库日期','商店','票号','封膜','盒数','单价GBP','汇率','附加费','总成本','凭证','备注'],...db.buys.map(x=>[x.date,x.channel,x.ref,x.seal,x.qty,x.gbp,x.fx,x.extra,F.landed(x),x.file?.name,x.note])]:
+ page===2?[['订单','平台','买家','获客','盒数','单价','总价','状态','下单','付款','发货','到货','结款','评价','快递','退款','扣费','运包','应收','实收','差额','凭证','备注'],...filtered().map(x=>[x.number,x.channel,x.buyer,x.source,x.qty,x.price,F.gross(x),F.stage(x),x.date,x.paid,x.shipped,x.delivered,x.settled,x.review,x.tracking,x.refund,x.fee,x.delivery,F.expected(x),x.received,x.received===null?'':F.round(x.received-F.expected(x)),x.file?.name,x.note])]:
+ page===3?[['日期','平台','类型','金额','备注','凭证'],...db.costs.filter(x=>(!start||x.date>=start)&&(!end||x.date<=end)).map(x=>[x.date,x.channel,x.kind,x.amount,x.note,x.file?.name])]:
+ page===5?[['日期','平台','盒封','类型','币种','单盒价格','证据','说明'],...[...markets,...db.quotes].map(x=>[x.date,x.channel,x.seal,x.kind,x.currency,x.price,x.url,x.note])]:
+ [['财务报表',start||'全部',end||'至今'],['损益','人民币'],...statements(a),[],['现金','人民币'],...cashLines(a),[],...indicators(a)];
+ const csv=arr.map(row=>row.map(v=>{let s=String(v??'');if(typeof v==='string'&&/^[\s]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}).join(',')).join('\r\n');
+ download((demo?'演示-':'')+pages[page][1]+'-'+today()+'.csv','\ufeff'+csv,'text/csv;charset=utf-8')
+}
+function guide(){
+ drawer('指标口径与帮助',`<h3>从采购到回款</h3><p>先按小票登记实际入库，再建销售订单。未付款也会占货。依次记录付款、发货、到货与结款，评价可在到货后单独填写。售后中暂停确认利润，未结清的整单退回需先核销并另外登记损失。</p>
+ <h3>利润与现金</h3><p>按整批加权平均采购成本核算，新增入库会重算整批历史成本。净销售额扣除货值、平台费、运包费、广告和其他经营支出得到经营利润。平台实收与应收相差不超过 ¥0.01 才确认收入。现金按实际结算、发货、入库及支出时点列示。</p>
+ <h3>预算与实际</h3><p>预算投入含整批采购及杂费。预算投入回报率 = 预计利润 ÷ 批次投入。实际成本回报率 = 经营利润 ÷ 已结转成本与全部费用。未核税费未计入，结果用于内部管理。日期按录入的当地时间，不自动换时区。</p>
+ <h3>广告与客户</h3><p>付费 CAC = 广告支出 ÷ 广告带来的首购买家数。ROAS = 广告归因净销售额 ÷ 广告支出。退款率只统计已结算订单的部分退款，完整退回单另记。分母为零时显示 —。跨设备使用请先在数据中心备份。</p>`)
+}
+
+
+function companions(){
+ drawer('英灵图鉴',`<p>选择首页作战提示与导航头像。主视觉保留阿尔托莉雅。</p><div class="gallery">${people.map((n,i)=>`<button class="${face===i?'chosen':''}" data-do="choose:${i}">${avatar(i)}<small>${n}</small></button>`).join('')}</div>${btn('motion',reduced?'开启动效':'减少动态效果','moon')}`)
+}
+function tasks(){
+ const a=F.report(db);
+ drawer('作战提示',`<div class="dialogue">${avatar()}<p>Master，${!a.qty?'先根据小票确认入库。':a.pending.length?'还有 '+a.pending.length+' 笔订单需要跟进。':'当前无待对账交易。'}</p></div>
+ <div class="taskList">${['待对账','售后中','待发货','待付款','运输中','待结款','待评价'].map(t=>btn('stage:'+t,t+'　·　'+db.orders.filter(x=>F.stage(x)===t).length+' 笔','arrow')).join('')}</div>${btn('buys','登记采购','box','primary')}`)
+}
+async function click(a){
+ const [op,k,id]=a.split(':');
+ if(op.startsWith('nav')||op==='stage'){
+   closePanel(true);page=op==='stage'?2:Number(op.slice(3));q='';filter=op==='stage'?k:'';
+   layout();window.scrollTo(0,0);return
+ }
+ if(op in labels)return form(op);
+ switch(op){
+ case 'close':return closePanel();
+ case 'edit':return form(k,id);
+ case 'file':{
+   const f=db[k].find(r=>r.id===id).file;
+   const binary=atob(f.data.split(',')[1]),bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
+   const url=URL.createObjectURL(new Blob([bytes],{type:f.data.slice(5,f.data.indexOf(';'))}));
+   drawer('原始凭证',`<a href="${url}" download="${esc(f.name)}">下载 · ${esc(f.name)}</a>${f.data.startsWith('data:image/')?`<img alt="凭证" src="${url}" style="width:100%;margin-top:20px">`:`<iframe title="PDF 凭证" src="${url}" style="width:100%;height:68vh"></iframe>`}`);
+   panel.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});break}
+ case 'delete':{
+   const {k,id}=editing;if(!confirm('确定删除这条记录及所附凭证？'))return;
+   await commit({...db,[k]:db[k].filter(x=>x.id!==id)},'删除'+labels[k]);closePanel(true);layout();break}
+ case 'actual':case 'forecast':live=op==='actual';layout();break;
+ case 'backup':backup();break;
+ case 'safe':if(!demo)return dataCenter();db=saved;demo=false;page=0;live=!!db.buys.length;start=end=q=filter='';layout();window.scrollTo(0,0);break;
+ case 'demo':saved=db;db=sample();demo=true;live=true;start=end=q=filter='';page=0;closePanel(true);layout();window.scrollTo(0,0);break;
+ case 'choose':face=Number(k);localStorage.setItem('camelot-face',String(face));layout();companions();break;
+ case 'motion':reduced=!reduced;localStorage.setItem('camelot-motion',String(reduced));layout();companions();break;
+ case 'companions':companions();break;
+ case 'advice':tasks();break;
+ case 'guide':guide();break;
+ case 'export':exportCSV();break;
+ case 'print':window.print();break;
+ case 'month':start=today().slice(0,8)+'01';end=today();layout();break;
+ case 'reset':start=end='';layout();break;
+ case 'movie':movie();break;
+ case 'endMovie':$('#cinema').close();break;
+ }
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-do]');if(b)click(b.dataset.do).catch(e=>notify(e.message))});
+document.addEventListener('input',e=>{
+ const t=e.target;
+ if(t.id==='search'){q=t.value;$('#rows').innerHTML=orderTable(filtered())}
+ if(t.id==='priceTest'){$('#trial').textContent=money(+t.value);$('#trialTable').innerHTML=sensitivity(db.plan,+t.value)}
+});
+document.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.id==='stage'){filter=t.value;$('#rows').innerHTML=orderTable(filtered())}
+ if(['from','to'].includes(t.id)){
+   const s=$('#from').value,v=$('#to').value;
+   if(s&&v&&s>v){notify('起始日期不能晚于结束日期');layout();return}
+   start=s;end=v;layout();
+ }
+ if(t.id==='quoteGroup'){marketFilter=t.value;layout()}
+});
+const hint=$('#hint');
+let targetX=0,targetY=0;
+document.addEventListener('pointermove',e=>{
+  targetX=e.clientX/innerWidth-.5;targetY=e.clientY/innerHeight-.5;
+  const hover=e.target.closest('[data-tip]');hint.style.display=hover?'block':'none';
+  if(hover){hint.textContent=hover.dataset.tip;hint.style.left=Math.min(innerWidth-hint.offsetWidth-10,e.clientX+14)+'px';hint.style.top=Math.max(5,e.clientY-52)+'px'}
+});
+
+const crestRing=`<svg class="wheel" viewBox="-110 -110 220 220"><g stroke="currentColor" fill="none" stroke-width=".55"><circle r="100"/><circle r="93" stroke-dasharray="1 3"/><circle r="83"/><path d="M0 -100 86.6 50 -86.6 50Z M0 100 86.6 -50 -86.6 -50Z"/>${Array.from({length:12},(_,i)=>`<path transform="rotate(${i*30})" d="M0 -105 3 -94 0 -79 -3 -94Z"/>`).join('')}</g></svg>`;
+function movie(){
+ const p=db.plan,b=F.budget(p),c=$('#cinema');
+ const data=[['起点 · 采购','投入 '+money(b.total),'按 '+p.qty+' 盒 × £'+p.gbp+'，汇率 '+p.fx+'，另计批次杂费。'],['定价 · 留出空间','保本 '+money(b.breakeven),'计划每盒成交 '+money(p.price)+'，扣除费用后可回收 '+money(b.net)+'。'],['结算 · 回笼资金',b.recover&&b.recover<=p.qty?'第 '+b.recover+' 盒回本':'本批无法回本','货款结清才能回收资金，勿将未结款订单计入实收。'],['终点 · 复盘','预计利润 '+money(b.profit),'整批售完的预算利润率为 '+ratio(b.margin)+'，尚未计待核税费。']];
+ c.innerHTML=`<div class="spool"><div class="scene"><div class="world"></div><div class="orbit">${crestRing}${crest}</div><div class="sceneText"></div><div class="scrub"></div>${btn('endMovie','返回工作台','x')}<p>向下滚动或滑动 &nbsp; ↓ &nbsp; 控制推演进度</p></div></div>`;c.showModal();c.scrollTop=0;let cur=0;
+ function tick(){
+   if(!c.open)return;
+   let fraction=c.scrollTop/Math.max(1,c.scrollHeight-c.clientHeight);
+   cur+=(fraction-cur)*(reduced?1:.08);
+   const part=cur*3.85,i=Math.min(3,Math.max(0,Math.floor(part))),t=part-i;
+   const text=$('.sceneText'),style=$('.scene').style;
+   if(text.dataset.i!==String(i)){
+     text.innerHTML=`<div class="eyebrow">0${i+1} &nbsp; / &nbsp; ${data[i][0]}</div><h1>${data[i][1]}</h1><p>${data[i][2]}</p>`;text.dataset.i=i
+   }
+   text.style.opacity=reduced?1:Math.min(1,i===0?1:t*6,i===3?1:(1-t)*6);
+   text.style.transform=reduced?'none':`translateY(${(0.5-t)*44}px)`;
+   style.setProperty('--cur',reduced?0:cur);$('.scrub').style.width=100*cur+'%';requestAnimationFrame(tick)
+ }tick()
+}
+function atmosphere(){
+  const canvas=$('#stars'),ctx=canvas.getContext('2d');let x=0,y=0,last=0,progress=0;
+  const pts=Array.from({length:90},()=>[Math.random(),Math.random(),Math.random()*2+.4,Math.random()*7]);
+  function draw(t){
+    requestAnimationFrame(draw);if(t-last<(reduced?160:29))return;last=t;
+    const w=innerWidth,h=innerHeight;if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+    x+=((reduced?0:targetX)-x)*.09;y+=((reduced?0:targetY)-y)*.09;
+    progress+=(scrollY/Math.max(document.documentElement.scrollHeight-h,1)-progress)*.14;
+    const root=document.documentElement.style;root.setProperty('--x',x);root.setProperty('--y',y);root.setProperty('--scroll',progress);
+    ctx.clearRect(0,0,w,h);if(reduced||$('#cinema').open)return;
+    for(const [u,v,r,o] of pts){
+      const px=(u*w+x*40*r+w)%w,py=(v*h-t*.005*r-y*50*r-progress*r*80+100*h)%h;
+      ctx.fillStyle=o>3?'#f6d28f':'#bbdfff';ctx.globalAlpha=.42+.3*Math.sin(t*.001+o);ctx.beginPath();ctx.arc(px,py,r*.68,0,Math.PI*2);ctx.fill()
+    }
+  }requestAnimationFrame(draw)
+}
+async function init(){
+  $('.seal').innerHTML=crestRing+crest;
+  try{
+    const pref=localStorage.getItem('camelot-motion');if(pref!==null)reduced=pref==='true';
+    face=Math.max(0,Math.min(8,Number(localStorage.getItem('camelot-face'))||0));
+    storage=await new Promise((ok,no)=>{const req=indexedDB.open('camelot-F1-v1',1);req.onupgradeneeded=()=>req.result.createObjectStore('store');req.onsuccess=()=>ok(req.result);req.onerror=no});
+    const record=await new Promise((ok,no)=>{const req=storage.transaction('store').objectStore('store').get('current');req.onsuccess=()=>ok(req.result);req.onerror=no});
+    if(record)db=F.validate(record);
+  }catch{readOnly=true}
+  live=!!(db.buys.length||db.costs.length);layout();atmosphere();
+  setTimeout(()=>$('#intro')?.remove(),reduced||args.has('quick')?0:1750);
+}
+init();
