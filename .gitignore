@@ -1,0 +1,11 @@
+.DS_Store
+*.xlsx
+*.aiff
+*.csv
+*.zip
+*.pdf
+*.env
+*backup*.json
+private/
+receipts/
+node_modules/
