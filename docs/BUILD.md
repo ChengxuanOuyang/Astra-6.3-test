@@ -31,10 +31,18 @@
 
 ## 构建与复核
 
-应用本身不需要第三方包。Node 运行 `node build.cjs` 重新打包，`node --test tests/*.cjs` 跑 10 项财务测试。前端工具使用 Playwright 与已安装的 Chrome，手册生成另需 marked。以下在仓库的上一级目录运行，子目录须名为 F1_workshop。
+应用本身不需要第三方包。Node 运行 `node build.cjs` 重新打包，`node --test tests/*.cjs` 跑 18 项财务测试。前端工具使用 Playwright 与已安装的 Chrome，手册生成另需 marked。以下在仓库的上一级目录运行，子目录须名为 F1_workshop。
 
 1. 创建临时目录 work、work/shots、work/capture。运行 `node F1_workshop/tools/browser-check.cjs`，模拟采购、小票、发货、结算、备份、恢复、演示和移动端七个页面。公开版与私有种子另外用同一浏览器上下文确认隔离。
 2. `node F1_workshop/tools/report.cjs` 从公开 Markdown 打印 A4 PDF。复查分页和中文渲染。正式交付公开版共 10 页。
 3. 录制使用 `node F1_workshop/tools/record.cjs`，在 work/status 写入阶段名，创建 work/stop-capture 停止。脚本仅供隔离开发目录使用，录制前先确认不含私密文件。以 ffmpeg 的 1 fps 图像序列输入导出 H.264。
 4. `node F1_workshop/tools/capture.cjs` 采集实拍演示页。原始工程镜头位于实录第 224、444 秒，可用 FFmpeg 分别抽为 work/capture/000224.jpg 和 000444.jpg。运行 `node F1_workshop/tools/film.cjs`，需要 macOS say、Tingting、afinfo 和带 libass 的 FFmpeg。自动合成旁白、原创合成伴奏、镜头运动和字幕。输出 1600 × 900、24 fps、约 73 秒，另有 SRT。
 5. 检查金额样本、公开目录、视频音轨、下载文件和远端提交哈希。演示交易不是经营成绩。
+
+## 2026-12-14　项目回本与轮次结转
+
+[本次变更时间线](recovery-timeline.txt) · [增量制作实录](recovery-build.mp4) · [账本口径](GUIDE.md)
+
+更新首页、采购库存、订单、单卡与报表。项目现金合并两项业务。期初盒数从既有原币记录读取。未定成本的库存可建单，涉及它的销货成本留空。售完实物并对账后可开启下一轮。演示与私有数据隔离，原本机数据库名保持不变。
+
+验证包括原有十项测试及八项新测试。在隔离的 Chrome 环境中打开旧版副本，保存自定义预算，更换同路径 HTML 后逐项比对原始数据，再测试旧库存售出、轮次结转、新进价、CSV、刷新与移动端宽度。新增录像仅采集公开工程变动及公开预览，不含私人账本、浏览器真实配置、启动前检查和最终编码发布。

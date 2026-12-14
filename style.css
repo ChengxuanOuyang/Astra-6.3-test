@@ -92,3 +92,26 @@ nav{gap:clamp(13px,1.45vw,29px)}.historic{margin-bottom:20px;border-color:#76613
 @media(max-width:620px){.fxgrid{grid-template-columns:1fr 1fr}.fxgrid strong{font-size:19px}.historic .head{flex-wrap:wrap}.historic .head button{font-size:12px}}
 .recovery{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:12px;margin-top:14px;border-top:1px solid var(--edge);color:#c3d4ee;font-size:14px}.recovery strong{color:var(--green)}
 .priority{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px;border-radius:7px;background:linear-gradient(110deg,#66503044,#17223e);border:1px solid #9373429e;padding:12px}.priority>span:nth-last-child(2){margin-left:auto;color:var(--gold)}.chip.rare{background:#362b55;color:#d6bcff}.cardtitle{white-space:normal;min-width:195px;max-width:320px}.cardtitle .chip{margin-right:4px}.priority b{font-weight:500}.cardtitle b{font-weight:500}.priority .link{margin:0}
+/* 项目现金与经营预算分层 */
+.runway{margin:0 0 23px}.runway .head,.historic .head{margin:0 0 17px}
+.capital,.road,.streams{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.capital>div,.road>div{min-width:0;overflow-wrap:anywhere}
+.capital small,.road small{display:block;font-size:14px;color:#bdcee6}
+.capital strong,.road strong{display:block;font:600 clamp(23px,2.02vw,36px)/1.4 Arial,"PingFang SC",sans-serif;letter-spacing:-.025em;margin:3px 0}
+.capital>div:first-child strong,.capital>div:last-child strong,.road>div:nth-child(3) strong{color:var(--gold)}
+.capital>div:nth-child(3) strong,.road>div:last-child strong{color:var(--green)}
+.cashbar{display:flex;height:7px;border-radius:4px;background:#263b59;overflow:hidden;margin:17px 0}
+.cashbar i{background:#79b8ff;transition:width .45s}.cashbar i+i{background:var(--green)}
+.streams{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.stream{background:#20355775;padding:11px 16px;display:flex;align-items:center;gap:13px;text-align:left;border:1px solid #37537870;white-space:normal}
+.stream>span{flex:1}.stream small{display:block;color:#b4c7e5;font-size:13px;font-weight:400}
+.stream b{font-size:20px;color:#92c3ff}.stream .ico:first-child{width:23px;height:23px;color:#92c3ff}.stream+.stream b,.stream+.stream .ico:first-child{color:var(--green)}
+.road>div+div{border-left:1px solid #304361;padding-left:clamp(12px,1.5vw,26px)}
+.road strong{font-size:clamp(18px,1.56vw,27px);margin:6px 0}.road span,.capital strong+small{font-size:13px;color:#a9bfdc}
+.math{margin-top:14px;font-size:14px;color:#b5cae5}.math summary{cursor:pointer;color:var(--blue)}.math .streams{gap:35px;margin-top:12px}
+.math .lines>div{padding:7px 0}.math[open] summary{color:var(--gold)}
+@media(max-width:990px){.capital,.road{grid-template-columns:repeat(2,minmax(0,1fr))}.road>div:nth-child(3){border-left:0;padding-left:0}.stream{padding:8px 12px;gap:8px}.stream b{font-size:17px}}
+@media(max-width:720px){.streams{grid-template-columns:minmax(0,1fr);gap:7px}.math .streams{gap:0}.road,.capital{gap:14px 8px}.capital small,.road small,.road span,.capital strong+small{font-size:12px}.capital strong{font-size:clamp(16px,5vw,23px)}.road strong{font-size:16px}.road>div+div{padding-left:8px}.road>div:nth-child(3){padding-left:0}.road{grid-template-columns:1.15fr 1fr}.historic .head,.runway .head{gap:6px;flex-wrap:wrap}.historic h2,.runway h2{font-size:16px}.runway .head button{font-size:12px}.priority b{overflow-wrap:anywhere}.math{font-size:13px}}
+@media print{.stream{display:flex!important}.math .streams{gap:15px}.math .lines>div{padding:2px 0}.capital strong{font-size:21px}}
+.bridge{font-size:14px;background:#1b31516b;border-left:2px solid #d3ac6b;border-radius:3px;padding:9px 13px;margin-top:16px;color:#c7d6ee;line-height:1.8}.bridge b{color:var(--gold);white-space:nowrap}
+@media(max-width:620px){.bridge{font-size:12px}.stream span{min-width:0;overflow-wrap:anywhere}.metric>div{font-size:13px}}
