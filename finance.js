@@ -6,7 +6,7 @@ const Finance = (() => {
   const div = (x,y) => y>0 ? x/y : null;
   const defaults = () => ({schema:1,revision:0,
     plan:{qty:10,gbp:220,fx:8.787,list:2680,price:2580,fixed:100,rate:2,ship:25,pack:8,loss:10},
-    buys:[],orders:[],costs:[],quotes:[],history:[]});
+    buys:[],orders:[],costs:[],quotes:[],history:[],journal:[]});
   function budget(p) {
     const purchase=round(p.gbp*p.fx*p.qty), total=round(purchase+p.fixed);
     const fee=round(p.rate*p.price/100), fulfill=round(p.ship+p.pack+p.loss);
@@ -57,6 +57,22 @@ const Finance = (() => {
       feeRate:div(fees,sales),roi:div(profit,cogs+opex+fees+freight),
       days:div(sum(done,x=>(Date.parse(x.settled+'Z')-Date.parse(x.paid+'Z'))/86400000),done.length)};
   }
+  function cardProfit(x){
+    return x.stage==='已结算'&&[x.net,x.cost,x.extra].every(Number.isFinite)?round(x.net-x.cost-x.extra):null
+  }
+  function cards(journal){
+    return ['GBP','CNY'].map(c=>{
+      const rows=journal.filter(x=>x.currency===c&&x.stage!=='已转明细');
+      const items=rows.filter(x=>['单卡','单卡汇总'].includes(x.type)),closed=items.filter(x=>cardProfit(x)!==null);
+      const profit=closed.length?sum(closed,cardProfit):null,cogs=closed.length?sum(closed,x=>x.cost):null;
+      const sold=items.filter(x=>['已成交','已结算'].includes(x.stage));
+      return {c,held:items.filter(x=>x.type==='单卡'&&x.stage==='持有中').length,
+        sold:sold.filter(x=>x.type==='单卡').length,net:sum(items.filter(x=>x.stage==='已结算'),x=>x.net),
+        gross:sold.length&&sold.every(x=>x.price!==null)?sum(sold,x=>x.price):null,cogs,profit,roi:div(profit,cogs),
+        pool:sum(rows.filter(x=>x.type==='卡盒采购'),x=>x.cost),allocated:sum(items.filter(x=>x.basis==='拆盒分摊'),x=>x.cost||0),
+        pending:items.filter(x=>x.stage!=='持有中'&&cardProfit(x)===null).length};
+    })
+  }
   function validate(db) {
     const assert=(ok,msg)=>{if(!ok) throw Error(msg||'账本格式不正确')};
     const num=(v,min=0,max=1e8)=>assert(Number.isFinite(v)&&v>=min&&v<=max,'金额、数量或费率超出范围');
@@ -96,11 +112,29 @@ const Finance = (() => {
         }
       }
     }
+    if(db.highLimit!=null)num(db.highLimit,.01,1e9);
+    db.journal??=[];assert(Array.isArray(db.journal));
+    for(const r of db.journal){
+      for(const key of ['name','channel','id','basis'])string(r[key]);
+      assert(/^[a-zA-Z0-9_-]+$/.test(r.id)&&!ids.has(r.id));ids.add(r.id);
+      assert(['单卡','单卡汇总','卡盒采购','整盒成交','整盒存量'].includes(r.type)&&['GBP','CNY'].includes(r.currency));
+      assert(['待补录','持有中','已成交','已结算','已转明细'].includes(r.stage));
+      for(const k of ['price','cost','net','extra'])if(r[k]!==null)num(r[k]);
+      if(r.type==='整盒存量')qty(r.qty);
+      if(r.type==='卡盒采购')assert(r.cost!==null,'请填入卡盒采购成本');
+      if(['卡盒采购','整盒存量'].includes(r.type))assert(!['已成交','已结算'].includes(r.stage),'售出时请另建整盒成交记录，并更新剩余存量');
+      if(r.stage==='已结算')assert(r.net!==null,'已结算需填写净到账，可暂缺原成交价');
+      if(r.stage==='已成交')assert(r.price!==null,'请填写成交额');
+      if(r.date)date(r.date);if(r.soldDate)date(r.soldDate);
+      if(r.date&&r.soldDate)assert(r.date<=r.soldDate,'成交日期不能早于买入日期');
+      if(r.file)assert(/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,[a-zA-Z0-9+/=]+$/.test(r.file.data),'不支持此凭证格式');
+    }
+    for(const a of cards(db.journal))if(a.pool>0)assert(a.allocated<=a.pool,'分摊的单卡成本已超出采购总额');
     assert(report(db).available>=0,'可售库存不足。请先登记实际采购，或减少订单盒数。');
     const events=[...db.buys.map(r=>[r.date,r.qty]),...db.orders.filter(active).map(r=>[r.date,-r.qty])].sort((a,b)=>a[0].localeCompare(b[0])||b[1]-a[1]);
     let balance=0;for(const [d,n] of events){balance+=n;assert(balance>=0,'订单日期早于可用库存，请核对入库时间')}
     return db;
   }
-  return {round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
+  return {cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
 })();
 if(typeof module!=='undefined') module.exports=Finance;

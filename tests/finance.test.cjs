@@ -17,3 +17,12 @@ test('库存、时间、重复订单防错',()=>{for(const patch of [{qty:11},{p
 test('部分退款和日期筛选',()=>{let d=fresh();d.orders[0].received-=50;d.orders[0].refund=50;F.validate(d);assert.equal(F.report(d,'2026-12-03').profit,512.26);assert.equal(F.report(d,'2026-12-04').profit,0)});
 test('取消放货',()=>{let d=fresh();Object.assign(d.orders[0],{issue:'已退回',delivery:0,fee:0,refund:2580,received:null,settled:''});assert.equal(F.report(F.validate(d)).available,10)});
 
+test('单卡收入不能提前当成利润',()=>{
+ const a={type:'单卡',currency:'CNY',stage:'已成交',price:6200,cost:null,extra:null,net:null};
+ assert.equal(F.cardProfit(a),null);a.stage='已结算';a.net=6100;assert.equal(F.cardProfit(a),null);a.extra=50;a.cost=4200;
+ assert.equal(F.cardProfit(a),1850);const r=F.cards([a,{...a,stage:'已转明细'}]);assert.equal(r[1].profit,1850);assert.equal(r[0].profit,null)
+});
+test('拆盒分摊不得超过采购池',()=>{
+ const d=F.defaults(),row={type:'卡盒采购',name:'EXAMPLE',id:'T1',channel:'example',stage:'待补录',basis:'卡盒采购',currency:'GBP',cost:100,price:null,extra:null,net:null};
+ d.journal=[row,{...row,id:'T2',type:'单卡',stage:'持有中',basis:'拆盒分摊',cost:101}];assert.throws(()=>F.validate(d));
+});
