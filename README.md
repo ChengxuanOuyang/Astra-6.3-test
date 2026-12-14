@@ -1,8 +1,10 @@
 # CAMELOT · F1 整盒与单卡工作台
 
-[下载离线工作台](https://raw.githubusercontent.com/ChengxuanOuyang/F1_workshop/main/Camelot.html) · [73 秒中文短片](docs/Camelot.mp4) · [创业手册](docs/Playbook.pdf) · [操作与核算](docs/GUIDE.md) · [开发实录](docs/BUILD.md)
+[直接打开在线工作台](https://chengxuanouyang.github.io/F1_workshop/) · [下载离线工作台](https://raw.githubusercontent.com/ChengxuanOuyang/F1_workshop/main/Camelot.html) · [73 秒中文短片](docs/Camelot.mp4) · [创业手册](docs/Playbook.pdf) · [操作与核算](docs/GUIDE.md) · [开发实录](docs/BUILD.md)
 
-下载 **Camelot.html** 后用 Chrome 或 Edge 打开。文件包含脚本、样式和静态插画，无需安装 Node，数据保存在本机浏览器。若浏览器显示源代码，请使用 GitHub 文件页右上角的下载按钮。可在右上「数据中心 → 进入演示账本」试用。退出演示即还原真实账本。
+公开链接打开后，首次使用会显示空白账本。数据与附件保存在当前设备的浏览器中。网页版与离线版、不同浏览器和不同设备之间不会自动同步。可用「数据中心」备份与恢复。
+
+如需离线使用，下载 **Camelot.html** 后用 Chrome 或 Edge 打开。文件包含脚本、样式和静态插画，无需安装 Node，数据保存在本机浏览器。若浏览器显示源代码，请使用 GitHub 文件页右上角的下载按钮。可在右上「数据中心 → 进入演示账本」试用。退出演示即还原真实账本。
 
 ![经营总览 · 预算推演](docs/overview.webp)
 
