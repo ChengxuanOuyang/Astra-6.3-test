@@ -1,158 +1,115 @@
 'use strict';
-// 仅存界面参数，不向实账写入采购、订单或收款。
+const signed=n=>(n>0?'+':'')+money(n);
+const percent=n=>n==null?'—':fmt(n*100,2)+'%';
+const signClass=n=>n<0?'negative':n>0?'positive':'even';
 const Payback=(()=>{
- const memory=new Map();
- const key=()=>`camelot-comparison-v1-${demo?'demo':globalThis.personalSeed?'private':'public'}`;
- const defaults=v=>{
-   const x=F.comparisonDefaults();
-   x.A=Math.max(x.A,v.occupied);x.B=Math.max(x.B,v.occupied);
-   return x;
- };
- function read(v){
-   const x=defaults(v);
-   try{
-     const stored=memory.get(key())||(!demo&&JSON.parse(localStorage.getItem(key())));
-     if(!stored)return x;
-     const y=Object.fromEntries(Object.keys(x).map(k=>[k,stored[k]??x[k]]));
-     for(const k of ['A','B'])y[k]=Math.max(y[k],v.occupied);
-     F.compareRecovery(v,y);return y;
-   }catch{return x}
- }
- function remember(x){
-   memory.set(key(),x);
-   if(!demo)try{localStorage.setItem(key(),JSON.stringify(x))}catch{}
- }
- function boxPanel(k){
-   return `<article data-case="${k}" aria-label="方案 ${k}">
-    <div class="pb-top">
-     <b><i>${k}</i>预计售出</b>
-     <div class="pb-step">
-      <button type="button" data-shift="-1" aria-label="方案 ${k} 减一盒">−</button>
-      <label><input type="number" inputmode="numeric" step="1" id="pb-${k}" data-param="${k}" min="0" max="10000" aria-label="方案 ${k} 预计销售盒数" required> 盒</label>
-      <button type="button" data-shift="1" aria-label="方案 ${k} 加一盒">＋</button>
-     </div>
-    </div>
-    <div class="pb-stats">
-     <div class="pb-dial" role="img">
-      <svg viewBox="0 0 120 120" aria-hidden="true" fill="none">
-       <circle r="57" cx="60" cy="60" pathLength="180" stroke-dasharray="0.5 2.5" stroke-width="2.8" stroke="currentColor" opacity=".6"/>
-       <circle r="49" cx="60" cy="60" stroke-width="6" stroke="#293c58"/>
-       <circle class="pb-fill" r="49" cx="60" cy="60" pathLength="100" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 60 60)"/>
+  let draft=null,book=null;
+  function render(){
+    const field=(key,label)=>`<label>${label}<input data-pb="${key}" type="number" step="0.01" min="0" inputmode="decimal"></label>`;
+    return `<section class="panel payback" id="payback">
+      ${title('TOTAL　全项目回本推演','<div class="pb-jump">'+btn('resetProjection','恢复默认值','adjust','plain')+btn('saveProjection','导出推演','download','plain')+'</div>')}
+      <div class="pb-control"><label for="pb-qty">销售数量</label>
+        <div class="pb-step"><button aria-label="减少一盒" data-step="-1">−</button><input id="pb-qty" type="number" step="1" inputmode="numeric" data-pb="qty"><span>盒</span><button aria-label="增加一盒" data-step="1">+</button></div>
+        <input type="range" step="1" id="pb-range" aria-label="拖动调整销售数量">
+        <div class="pb-jump"><button data-target="6">6 盒</button><button data-target="10">10 盒</button><button id="pb-cross">回本点</button></div>
+      </div>
+      <div class="pb-fields">${field('price','售价 / 盒（¥）')+field('gbp','补货价 / 盒（£）')+field('cards','新增单卡净回款（¥）')+field('rate','平台费率（%）')+field('ship','运费 / 盒（¥）')}</div>
+      <div id="pb-out" aria-live="polite"></div>
+      <details class="math"><summary>查看计算过程与已购库存</summary><div id="pb-math"></div></details>
+    </section>`;
+  }
+  function curve(model){
+    const {at,min,limit,result:s,threshold,received,scheduled}=model;
+    const last=Math.min(limit,Math.max(min+12,Math.ceil(Math.max(s.qty,threshold||0,received+scheduled,10)*1.16/5)*5));
+    const seq=new Set([min,last,s.qty,Math.min(last,received+scheduled)]);
+    if(threshold!=null)seq.add(threshold);
+    for(let i=min;i<last;i+=Math.ceil((last-min)/100))seq.add(i);
+    const rows=[...seq].sort((a,b)=>a-b).map(at);
+    const max=Math.max(0,...rows.map(x=>x.balance)),low=Math.min(0,...rows.map(x=>x.balance));
+    const span=Math.max(1,max-low),X=n=>86+542*(n-min)/Math.max(1,last-min),Y=n=>28+164*(max-n)/span;
+    const path=rows.map((r,i)=>(i?'L':'M')+X(r.qty)+' '+Y(r.balance)).join(' ');
+    const ticks=[...new Set([min,...Array.from({length:4},(_,i)=>Math.round(min+(i+1)*(last-min)/5)),last])];
+    const tip=r=>`${r.qty} 盒　投入 ${money(r.spent)}　净回款 ${money(r.receipts)}　Balance ${signed(r.balance)}`;
+    const levels=[max,(max+low)/2,low].filter(n=>Math.abs(n)>span*.12);
+    return `<div class="pb-plot"><div class="pb-caption"><span>全项目 Balance（¥）</span><span>虚线为回本线</span></div>
+      <svg viewBox="0 0 652 236" role="img" aria-label="销售数量与累计现金结余，${tip(s)}">
+      <defs><linearGradient id="pb-ink" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop offset="${max/span}" stop-color="#67dabb"/><stop offset="${max/span}" stop-color="#81b7ff"/></linearGradient></defs>
+      ${[...levels,0].map(n=>`<path d="M86 ${Y(n)}H628" stroke="${n?'#334a66':'#edca86'}" stroke-dasharray="${n?'3 5':'7 5'}"/><text x="75" y="${Y(n)+5}" text-anchor="end">${fmt(n,0)}</text>`).join('')}
+      <path d="${path}V${Y(0)}H86Z" fill="url(#pb-ink)" opacity=".10"/>
+      <path d="${path}" fill="none" stroke="${max===low?'#72d8bd':'url(#pb-ink)'}" stroke-width="3.5" stroke-linejoin="round"/>
+      ${ticks.map(n=>`<text x="${X(n)}" y="221" text-anchor="middle">${n}${n===last?' 盒':''}</text>`).join('')}
+      ${threshold==null?'':`<circle cx="${X(threshold)}" cy="${Y(at(threshold).balance)}" r="5" fill="#efc576" stroke="#ffe2a5" stroke-width="2"/>`}
+      <line x1="${X(s.qty)}" x2="${X(s.qty)}" y1="${Y(s.balance)}" y2="201" stroke="#adcaff" stroke-dasharray="3 3"/>
+      <circle cx="${X(s.qty)}" cy="${Y(s.balance)}" r="7" stroke="white" stroke-width="2.5" fill="${s.balance<0?'#ec8d88':'#5cc2a3'}"/>
+      <g transform="translate(${Math.max(160,Math.min(553,X(s.qty)))},${Y(s.balance)+(Y(s.balance)<53?34:-25)})"><rect x="-79" y="-16" width="158" height="29" rx="6" fill="#213954"/><text text-anchor="middle" y="4" style="fill:#fff">${s.qty} 盒 · ${signed(s.balance)}</text></g>
+      ${rows.map((r,i)=>{const x=X(r.qty),left=i?(X(rows[i-1].qty)+x)/2:x-6,right=rows[i+1]?(X(rows[i+1].qty)+x)/2:x+6;
+        return `<rect data-point="${r.qty}" data-tip="${tip(r)}" fill="transparent" x="${left}" y="12" width="${right-left}" height="192"/>`}).join('')}
       </svg>
-      <div><b data-value="rate"></b><small>回本进度</small></div>
-     </div>
-     <div class="pb-balance" aria-live="polite" aria-atomic="true">
-      <small data-value="status"></small>
-      <strong data-value="balance"></strong>
-      <span data-value="purchase"></span>
-     </div>
-    </div>
-    <dl>${[['boxes','新增整盒净回款'],['receipts','预计累计净回款'],['spent','预计累计投入']].map(([name,label])=>`<div><dt>${label}</dt><dd data-value="${name}"></dd></div>`).join('')}</dl>
-    <button class="pb-match" type="button" data-match="${k}"></button>
-   </article>`;
- }
- function render(){
-   const field=(k,label,unit,max=1e6,min=0)=>`<label>${label}<span><i>${unit}</i><input type="number" inputmode="decimal" id="pb-${k}" data-param="${k}" min="${min}" max="${max}" step=".01" required></span></label>`;
-   return `<section class="panel payback" id="payback" aria-label="回本推演">
-     ${title('回本推演 · 销量对比',`<div class="pb-actions"><button type="button" class="plain" data-reset>恢复默认</button><button type="button" class="compact" data-csv>${ic('download')}导出对比</button></div>`)}
-     <div class="pb-fields">
-      ${field('price','每盒售价','¥',1e7,.01)}
-      ${field('gbp','每盒采购价','£',1e6,.01)}
-      ${field('rate','平台费率','%',100)}
-      ${field('ship','每盒运费','¥')}
-      ${field('cards','预计新增单卡净回款','¥',1e9)}
-     </div>
-     <div class="pb-basis"></div>
-     <p role="alert" class="pb-error"></p>
-     <div class="pb-pair">${boxPanel('A')}${boxPanel('B')}</div>
-     <div class="pb-compare" aria-live="polite"></div>
-     <details class="math"><summary>查看计算明细与假设</summary>
-      <div class="pb-detail"></div>
-      <p class="fine">销量含本轮已接订单，已结算的金额和已入库的成本沿用实账。待结订单按实际应收扣未付运费估算，售后中的未结订单暂不预估收入。已安排的采购按模拟进价计入，超过现货和排期的部分按需补货。<br>新增单卡净回款仅填预计未来还能收回的金额，两组共用这笔假设。回本进度按预计累计净回款除以预计累计投入计算。只从模拟售价中扣平台费和运费。下方整轮预算另计包装、售后及杂费。推演设置只保存在本机，不更改实账。</p>
-     </details>
-   </section>`;
- }
- function rows(v,x,r){
-   const pair=(label,fn)=>[label,fn(r.A),fn(r.B)];
-   const both=(label,n)=>[label,n,n];
-   return [['项目','方案 A','方案 B'],pair('本轮销量（盒）',s=>s.qty),
-     both('本轮已接单（盒）',v.occupied),both('本轮已入库（盒）',r.received),both('已排期待购（盒）',r.scheduled),
-     pair('排期以外补购（盒）',s=>s.extra),both('模拟采购单价（£）',x.gbp),both('人民币 / 英镑',r.fx),
-     pair('待购货款（£）',s=>s.gbpCost),pair('待购货款（¥）',s=>s.addedCost),both('累计已支出（¥）',v.spent),
-     pair('预计累计投入（¥）',s=>s.spent),both('模拟售价（¥）',x.price),both('平台费率（%）',x.rate),
-     both('每盒扣费（¥）',r.fee),both('每盒运费（¥）',x.ship),both('每盒净回款（¥）',r.unit),
-     both('已有净回款（¥）',v.inflow),both('在途订单预计净回款（¥）',r.inTransit),
-     pair('新增销量（盒）',s=>s.future),pair('新增整盒净回款（¥）',s=>s.boxes),
-     both('新增单卡净回款（¥）',x.cards),pair('预计累计净回款（¥）',s=>s.receipts),
-     pair('回本进度',s=>pct(s.recovery)),pair('回本缺口（¥）',s=>s.gap),pair('回本后结余（¥）',s=>Math.max(0,s.balance))];
- }
- const pct=n=>n===null?'—':fmt(n*100,2)+'%';
- function attach(root,v){
-   const el=s=>root.querySelector(s),input=k=>el(`#pb-${k}`);
-   const controls=[...root.querySelectorAll('input')];
-   const details=el('details'),csv=el('[data-csv]');
-   let x,r;
-   function breakdown(){
-     if(!r||!details.open)return;
-     const [head,...data]=rows(v,x,r);
-     el('.pb-detail').innerHTML=table(head,data.map(row=>row.map(n=>typeof n==='number'?fmt(n,row[0]==='人民币 / 英镑'?Math.max(3,String(n).split('.')[1]?.length||0):Number.isInteger(n)?0:2):esc(n))));
-   }
-   function draw(k){
-     const card=el(`[data-case="${k}"]`),s=r[k],done=s.balance>=0;
-     const set=(name,value)=>card.querySelector(`[data-value="${name}"]`).textContent=value;
-     card.classList.toggle('pb-done',done);
-     const arc=card.querySelector('.pb-fill'),percent=Math.min(100,Math.max(0,(s.recovery??0)*100));
-     arc.style.strokeDashoffset=String(100-percent);
-     arc.style.opacity=percent>0?'1':'0';
-     card.querySelector('.pb-dial').setAttribute('aria-label',`方案 ${k} 回本进度 ${pct(s.recovery)}`);
-     card.querySelector('[data-shift="-1"]').disabled=s.qty<=v.occupied;
-     card.querySelector('[data-shift="1"]').disabled=s.qty>=10000;
-     const label=pct(s.recovery);
-     set('rate',label);
-     card.querySelector('[data-value="rate"]').style.fontSize=Math.min(15,106/label.length)+'cqw';
-     set('status',s.balance<0?'距离回本还差':s.balance>0?'回本后结余':'已回本 · 收支平衡');
-     set('balance',money(Math.abs(s.balance)));set('purchase',s.toBuy?`还需购入 ${s.toBuy} 盒 · ${pounds(s.gbpCost)}`:'现有库存足够');
-     for(const name of ['boxes','receipts','spent'])set(name,money(s[name]));
-     const match=card.querySelector('[data-match]');
-     match.textContent=s.requiredCards?(x.cards===s.requiredCards?'已填入回本所需金额':`填入回本所需金额 ${money(s.requiredCards)}　↗`):'无需额外单卡回款';
-     match.disabled=!s.requiredCards||x.cards===s.requiredCards||s.requiredCards>1e9;
-     match.title='将新增单卡净回款设为本方案的回本门槛，两组同步更新';
-   }
-   function update(save=true){
-     x=Object.fromEntries(controls.map(t=>[t.dataset.param,t.valueAsNumber]));
-     for(const t of controls)t.setAttribute('aria-invalid',String(!t.validity.valid));
-     try{r=F.compareRecovery(v,x)}catch(e){
-       r=null;csv.disabled=true;el('.pb-error').textContent=e.message;
-       root.classList.add('pb-invalid');return;
-     }
-     csv.disabled=false;root.classList.remove('pb-invalid');el('.pb-error').textContent='';
-     if(save)remember(x);
-     el('.pb-basis').innerHTML=`<span>每盒净回款 <b>${money(r.unit)}</b>　扣费 ${money(r.fee)} · 运费 ${money(x.ship)}</span><span>已入库 ${r.received} 盒 · 已排期 ${r.scheduled} 盒 · 汇率 ${r.fx}</span>`;
-     draw('A');draw('B');
-     const [lower,higher]=x.A<=x.B?[r.A,r.B]:[r.B,r.A];
-     const gain=F.round(higher.balance-lower.balance),cost=F.round(higher.gbpCost-lower.gbpCost);
-     const change=lower.balance<=0&&higher.balance<=0?(gain<0?'回本缺口扩大':'回本缺口缩小'):(gain<0?'预计现金结余减少':'预计现金结余增加');
-     el('.pb-compare').innerHTML=higher.qty===lower.qty?'两组销量相同，调整任一组盒数即可比较。':
-       `${ic('trend')}<span>从 ${lower.qty} 盒到 ${higher.qty} 盒，${cost?'需多投入 <b>'+pounds(cost)+'</b>':'无需再补货'}，${change} <b class="${gain<0?'danger':'good'}">${money(Math.abs(gain))}</b>。</span>`;
-     breakdown();
-   }
-   function fill(values,save){
-     for(const t of controls)t.value=values[t.dataset.param];update(save);
-   }
-   input('A').min=input('B').min=v.occupied;
-   root.oninput=()=>update();
-   details.ontoggle=breakdown;
-   root.onclick=e=>{
-     const button=e.target.closest('button');if(!button)return;
-     const {shift,match}=button.dataset;
-     if(shift){
-       const field=button.closest('article').querySelector('input');
-       field.value=Math.min(10000,Math.max(v.occupied,(Math.round(field.valueAsNumber)||0)+Number(shift)));update();
-     }else if(button.hasAttribute('data-reset'))fill(defaults(v),true);
-     else if(r&&match){input('cards').value=r[match].requiredCards;update()}
-     else if(r&&button===csv)saveCSV('回本推演',rows(v,x,r));
-   };
-   fill(read(v),false);
- }
- return {render,attach};
+      <div class="pb-caption bottom-note">${threshold==null?'当前参数下，模拟范围内无法回本':`<b>首次回本　${threshold} 盒</b><span>${threshold>min?(threshold-1)+' 盒 '+signed(at(threshold-1).balance)+'　→　':''}${threshold} 盒 ${signed(at(threshold).balance)}</span>`}</div></div>`;
+  }
+  function attach(root,v){
+    const initial=()=>({...F.projectionDefaults(),qty:Math.max(6,v.occupied)});
+    const key='camelot-projection-v2-'+(globalThis.personalSeed?'offline':ledgerKey);
+    if(!draft||book!==db){
+      draft=initial();book=db;
+      if(!demo)try{
+        const saved=JSON.parse(localStorage.getItem(key));
+        if(saved){saved.qty=Math.max(v.occupied,saved.qty);F.projection(v,saved);draft=saved}
+      }catch{}
+    }
+    const fields=[...root.querySelectorAll('[data-pb]')],input=$('#pb-qty'),slider=$('#pb-range'),cross=$('#pb-cross');
+    const out=$('#pb-out'),math=$('#pb-math');
+    let model;
+    const load=()=>fields.forEach(f=>{f.value=draft[f.dataset.pb]});
+    function update(){
+      const inputs=Object.fromEntries(fields.map(f=>[f.dataset.pb,f.valueAsNumber]));
+      try{model=F.projection(v,inputs)}catch(e){
+        out.innerHTML=`<p role="alert" class="negative">${esc(e.message)}</p>`;math.innerHTML='';cross.disabled=true;model=null;return;
+      }
+      draft=inputs;
+      if(!demo)try{localStorage.setItem(key,JSON.stringify(inputs))}catch{}
+      const {result:r,threshold,unit,fee,fx,min,limit,received,inTransit}=model;
+      input.min=slider.min=min;input.max=limit;
+      slider.max=Math.min(limit,Math.max(30,threshold==null?0:threshold+5,Math.ceil(r.qty/10)*10,received+5));slider.value=r.qty;
+      root.querySelectorAll('[data-target]').forEach(b=>{b.disabled=+b.dataset.target<min;b.setAttribute('aria-pressed',+b.dataset.target===r.qty)});
+      cross.disabled=threshold==null;cross.textContent=threshold==null?'未达回本点':`回本点 ${threshold} 盒`;
+      const row=(label,val,cl='')=>`<tr><th>${label}</th><td class="${cl}">${val}</td></tr>`;
+      out.innerHTML=`<div class="pb-summary"><table aria-label="回本推演结果"><tbody>
+        ${row('销售数量',r.qty+' 盒')+row('累计投入',money(r.spent))+row('累计净回款',money(r.receipts))+
+          row('回本进度',`<span class="pb-meter"><i style="width:${(r.recovery||0)*100}%"></i></span>`+percent(r.recovery))+
+          row('盈利进度',percent(r.profitRatio),r.balance>0?'positive':'')+
+          row('Balance',signed(r.balance),signClass(r.balance))}
+        </tbody></table>${curve(model)}</div>
+        <div class="pb-caption pb-cost"><span>在库可售 <b>${v.a.available} 盒</b>　需补货 <b>${r.toBuy} 盒 · ${pounds(r.gbpCost)}</b></span>
+        <span>单盒净回款 <b>${money(unit)}</b>　补货后每盒净增 <b>${signed(model.marginal)}</b></span></div>`;
+      math.innerHTML=`<div class="streams">${lines([['实际累计投入',v.spent],['预计新增采购',r.addedCost],['累计投入',r.spent]])}${lines([['已到账 · 两项业务',v.inflow],['在途订单预计净回款',inTransit],['新增整盒净回款',r.boxes],['新增单卡净回款',inputs.cards],['累计净回款',r.receipts]])}</div>
+      ${r.gap>0?btn('fillGap','单卡净回款再增加 '+money(r.gap)+' 即可回本 · 填入试算','','compact'):''}
+      <p class="fine">本轮已入库 ${received} 盒，目标销量含已接 ${min} 盒。超出库存才补货，已排期的采购计入预计支出。补货按 £1 = ¥${fx} 折算。每盒售价 ${money(inputs.price)}，扣平台费 ${money(fee)}、运费 ${money(inputs.ship)}。单卡只填未来新增净额。此处不预扣包材、售后准备和批次杂费，完整批次预算见下方。</p>
+      <p class="fine">Balance = 累计净回款 − 累计投入。回本进度以 100% 封顶，盈利进度为正结余 ÷ 累计投入。两者均按现金计算。调整推演不会写入账本。</p>`;
+    }
+    const set=n=>{input.value=Math.max(v.occupied,Math.min(+input.max||10000,n));update()};
+    fields.forEach(f=>f.oninput=update);
+    slider.oninput=()=>set(+slider.value);
+    root.onclick=e=>{
+      const el=e.target.closest('button,[data-point]');if(!el)return;
+      if(el.dataset.step)set((Number.isInteger(input.valueAsNumber)?+input.value:draft.qty)+Number(el.dataset.step));
+      if(el.dataset.target)set(+el.dataset.target);
+      if(el.dataset.point)set(+el.dataset.point);
+      if(el===cross&&model.threshold!=null)set(model.threshold);
+      if(el.dataset.do==='resetProjection'){draft=initial();load();update()}
+      if(model&&el.dataset.do==='fillGap'){
+        root.querySelector('[data-pb=cards]').value=F.round(draft.cards+model.result.gap);update();
+      }
+      if(model&&el.dataset.do==='saveProjection'){
+        const r=model.result;
+        saveCSV('全项目回本推演',[['销售数量',r.qty],['售价 CNY',draft.price],['补货价 GBP',draft.gbp],
+          ['参考汇率',model.fx],['费率 %',draft.rate],['每盒运费',draft.ship],['单卡新增净回款',draft.cards],
+          ['实际投入',v.spent],['已到账',v.inflow],['补货数量',r.toBuy],['新增投入',r.addedCost],
+          ['累计投入',r.spent],['累计净回款',r.receipts],['回本进度',percent(r.recovery)],
+          ['盈利进度',percent(r.profitRatio)],['Balance',r.balance],['回本点（盒）',model.threshold]]);
+      }
+    };
+    load();update();
+  }
+  return {render,attach};
 })();

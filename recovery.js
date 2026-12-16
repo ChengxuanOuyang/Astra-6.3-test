@@ -7,7 +7,7 @@ function cashSummary(v){
  return [['项目累计 · 不受下方日期筛选影响','人民币折算'],['参考汇率',db.plan.fx],
  ['历史与自拆采购（含期初库存）',v.history],['整盒代购 · 净到账',v.boxIn],['整盒 · 逐笔采购及另付费用',v.boxOut],
  ['单卡买卖 · 净到账',v.singleIn],['单卡 · 外购及另付费用',v.singleOut],
- ['累计已付',v.spent],['累计净到账',v.inflow],['累计现金结余',v.balance],['现金回收率',ratio(v.recovery)],
+ ['累计已付',v.spent],['累计净到账',v.inflow],['累计现金结余',v.balance],['回本进度',percent(v.recovery==null?null:Math.min(1,v.recovery))],['盈利进度',percent(F.div(Math.max(0,v.balance),v.spent))],
  ['待核单卡成交额（未计入）',v.pendingGross],['首轮期初盒数',a.old.qty],['可售盒数',a.available],
  ['卡盒采购已付（GBP 部分）',v.stockGBP],['已排期待购盒数',b.scheduledQty],['已排期采购估算（GBP）',b.scheduledGBP],
  ['含已排期采购总额（GBP 部分）',F.round(v.stockGBP+b.scheduledGBP)],['含已排期采购的预计支出',v.plannedSpend],['含已排期采购的预计现金结余',v.plannedBalance],
@@ -25,15 +25,15 @@ function historic(){
    return `<button class="stream" data-do="${action}">${ic(t===1?'box':'spark')}<span>${k} <small>${sources?(sources+(raw.includes('£')?' · '+raw:'')):'暂无已到账记录'}</small></span><b>${money(n)}</b>${ic('arrow')}</button>`;
  };
  const pct=Math.min(100,(v.recovery??0)*100);
- return `<section class="panel historic">${title('项目总账 · 累计回本',btn('nav6','查看原币记录','arrow','plain'))}
+ return `<section class="panel historic">${title(`TOTAL　项目总账 <span class="book-chip">${demo?'演示':privateBook()?'本机私人账本':'本机账本'} · ${a.available} 盒可售 · ${F.cashPeriod(db).paid.length} 笔已结算</span>`,btn('nav6','查看原币记录','arrow','plain'))}
  <div class="capital">
  ${b.scheduledQty?item('卡盒总投入 · 含排期预估',funded(v,b.scheduledGBP),'已付 '+funded(v)+' ＋ 待购 '+pounds(b.scheduledGBP)):item('累计卡盒采购 · 已投入',funded(v),'历史 '+pounds(F.round(v.historicGBP-v.openedGBP))+(v.stockCNY?' + '+money(v.stockCNY):'')+(v.openedGBP?' · 自拆 '+pounds(v.openedGBP):'')+' · 代购 '+pounds(v.boughtGBP))}
  ${item('累计现金支出',money(v.spent),'含外购单卡与已填费用')}
  ${item('两项业务净到账',money(v.inflow),'仅计已收款 · 扣费后')}
- ${item(v.balance<0?'尚未收回':'累计现金结余',money(Math.abs(v.balance)),'现金回收率 '+ratio(v.recovery))}
+ ${item('Balance · 实账','<span class="'+signClass(v.balance)+'">'+signed(v.balance)+'</span>','回本进度 '+percent(v.recovery==null?null:Math.min(1,v.recovery))+(v.balance>0?' · 盈利 '+percent(F.div(v.balance,v.spent)):''))}
  </div>
  <div class="cashbar" role="img" aria-label="整盒与单卡现金回收率 ${ratio(v.recovery)}"><i style="width:${v.inflow?pct*v.boxIn/v.inflow:0}%"></i><i style="width:${v.inflow?pct*v.singleIn/v.inflow:0}%"></i></div>
- <div class="streams">${track('整盒代购',1,v.boxIn,rows.filter(r=>r.type==='整盒成交'),'nav2')}${track('单卡买卖',2,v.singleIn,rows.filter(r=>r.type==='单卡'||r.type==='单卡汇总'),'nav6')}</div>
+ <div class="streams">${track('卡盒代购',1,v.boxIn,rows.filter(r=>r.type==='整盒成交'),'nav2')}${track('单卡买卖',2,v.singleIn,rows.filter(r=>r.type==='单卡'||r.type==='单卡汇总'),'nav6')}</div>
  ${b.scheduledQty?`<div class="bridge">购入已排期的 ${b.scheduledQty} 盒后，预计累计支出 <b>${money(v.plannedSpend)}</b>，按现有回款<b>${gapLabel(v.plannedBalance)}</b>。实际可售 ${a.available} 盒，预计入库后 ${a.available+b.scheduledQty} 盒。</div>`:''}
  ${page===0?important:''}
  <details class="math" ${page===4?'open':''}><summary>查看收支明细 · 参考汇率 ${db.plan.fx}${v.unchecked?' · '+v.unchecked+' 笔另付费用待补':''}${v.unresolved?' · '+v.unresolved+' 笔成本待核':''}</summary>
@@ -43,33 +43,23 @@ function historic(){
 function runway(v){
  const {b,full,after,cycles,days}=v,p=db.plan;
  const step=(name,big,fine)=>`<div><small>${name}</small><strong>${big}</strong><span>${fine}</span></div>`;
- const sale=after<0?'计划结清后仍差':'计划结清后结余';
+ const sale='整轮预算 · Balance';
  const or=cycles===0?'已覆盖':cycles===null?'暂无法覆盖':'再做 '+cycles+' 轮';
  const watch=(cycles===null?'每轮净贡献需转正':cycles>0&&days!==null?'约 '+fmt(days,0)+' 天 · 每轮 '+p.cycleDays+' 天':'每轮净贡献 '+money(v.repeat));
  const explain=b.old.qty&&!b.posted&&!v.occupied&&!v.a.opex&&v.additional>=0?
     `<div class="bridge">期初库存货值 <b>${money(b.old.estimate)}</b> ＋ 整盒预算利润 <b>${money(b.profit)}</b> ＝ 预计新增净现金 <b>${money(v.additional)}</b>${b.old.missing?'　·　旧盒单价暂按 '+pounds(p.gbp):''}</div>`:'';
- return `<section class="panel runway">${title('整轮预算与回本周期',btn('movie','批次推演','play','plain'))}
+ return `<section class="panel runway">${title('整轮预算与回本周期 · 含预留费用',btn('movie','批次推演','play','plain'))}
  <div class="round-settings"><span>按批次预算计算　售价 ${money(p.price,0)} · 进价 ${pounds(p.gbp)} · 含包装、售后和杂费</span>${btn('plan','调整预算','adjust','plain')}</div>
  <div class="road">
  ${step('01　代购计划 · '+b.qty+' 盒',(b.old.qty?'期初 '+b.old.qty+' + ':'')+(b.posted?'已购 '+b.posted+' + ':'')+'待购 '+b.need+' 盒','当前可售 '+v.a.available+' 盒 · 本轮占用 '+v.occupied+' 盒')}
  ${step('02　本轮待购总额',pounds(b.addGBP),(b.scheduledQty?'含排期 '+pounds(b.scheduledGBP)+' · ':'')+'购齐后累计 '+funded(v,b.addGBP))}
- ${step('03　'+sale,money(Math.abs(after)),'预计新增净现金 '+money(v.additional))}
+ ${step('03　'+sale,signed(after),'预计新增净现金 '+money(v.additional))}
  ${step('04　之后还需几轮',or,watch)}
  </div>
  ${supplyNote(v.a,b)}${explain}<details class="math"><summary>核对推演假设 · 此后每轮全新采购 ${p.qty} 盒，单卡另贡献 ${money(p.singleFlow??0)}</summary>
  <div class="streams">${lines([['目前现金结余',v.balance],['减 · 尚需采购',b.add],['加 · 未被占用的 '+v.free+' 盒预计净回款',F.round(v.free*b.net)],['加 · 在途订单预计净回款',v.inFlight],['减 · 剩余杂费预算',v.fixedLeft],['计划结清后现金结余',after]])}
  ${lines([['后续每轮全新采购',full.purchase],['后续每轮整盒利润',full.profit],['后续每轮单卡净贡献',p.singleFlow??0],['每轮可用于回本',v.repeat],['单卡待核成交 · 未计入',v.pendingGross]])}</div>
  <p class="fine">暂按未售货品全部按预算价卖出并结款。未结订单按应收扣除未付运包与售后准备，售后中不预估收入。已记期间费用冲减本期杂费预算。下一轮重新进货，同样的价格与费用可能变化。轮数向上取整，时长从本批结清后开始计算。${v.pendingGross?' 若待核单卡均按成交额净收且没有重叠，计划结清后'+gapLabel(after+v.pendingGross)+'。':''}</p></details></section>`;
-}
-function recoveryPlot(v){
- const count=Math.min(10,v.cycles??3), labels=['当前','本批后'], values=[v.balance,v.after];
- for(let i=1;i<=count;i++){
-   let n=v.cycles>10?Math.round(i*v.cycles/count):i;
-   labels.push('+'+n+'轮');values.push(F.round(v.after+v.repeat*n));
- }
- const step=values.findIndex((n,i)=>i>=1&&n>=0);
- return '<div class="legend">● &nbsp;全项目现金结余（元） <span>┄ &nbsp;收支平衡线</span></div>'+chart(values,labels,money,step)+
- `<p class="fine">本批后${gapLabel(v.after)}。后续每轮按全新进货计算，整盒预计利润 ${money(v.full.profit)}，单卡净贡献 ${money(db.plan.singleFlow??0)}。${v.cycles===null?'按此假设，增加轮次无法回本。':'轮次为估算，未含待核单卡回款。'}</p>`;
 }
 function batchLog(a){
  const current=a.data.at(-1),past=db.rounds||[],n=a.data.length;

@@ -8,18 +8,18 @@ const badges=r=>(highCard(r)?chip('大额','warn'):'')+(rareCard(r)?chip('1/1','
 function currency(n,c){return n==null?'—':(n<0?'−':'')+(c==='GBP'?'£':'¥')+fmt(Math.abs(n))}
 function records(){return (db.journal||[]).filter(r=>r.stage!=='已转明细')}
 function singles(){
- const all=db.journal||[],rows=records(),stats=F.cards(rows);
- return `<section class="panel">${title('单卡盈亏',btn('newCard','收卡 / 出卡','add','primary'))}
+ const rows=records(),stats=F.cards(rows);
+ return `<section class="panel">${title('单卡盈亏 · '+F.sales(db).filter(x=>x.kind==='单卡买卖'&&x.net!=null).length+' 笔已结算',btn('newCard','收卡 / 出卡','add','primary'))}
  <p>按币种独立核算。合单按整笔总额登记，填写张数和卡名，卖出时编辑原记录。历史汇总与逐张明细分开，避免重复统计。</p>
- ${table(['币种','持有张数','已售张数¹','已知成交额','净到账','已核销成本','已核销利润','成本回报率','待核记录'],stats.map(x=>[x.c,x.held,x.sold,x.gross!==null?currency(x.gross,x.c):x.unpriced&&x.priced?currency(x.priced,x.c)+'<small>另有 '+x.unpriced+' 笔价格待补</small>':'—',currency(x.net,x.c),currency(x.cogs,x.c),currency(x.profit,x.c),ratio(x.roi),x.pending]))}
+ ${table(['币种','持有张数','已售张数¹','已知成交额','净到账','已核销成本','已核销利润','成本回报率','待核记录'],stats.map(x=>[x.c,x.held,rows.some(r=>r.type==='单卡汇总'&&r.currency===x.c&&['已成交','已结算'].includes(r.stage))?(x.sold?x.sold+' + 合单':'合单待补'):x.sold,x.gross!==null?currency(x.gross,x.c):x.unpriced&&x.priced?currency(x.priced,x.c)+'<small>另有 '+x.unpriced+' 笔价格待补</small>':'—',currency(x.net,x.c),currency(x.cogs,x.c),currency(x.profit,x.c),ratio(x.roi),x.pending]))}
  <p class="fine">¹ 已售张数含已知数量的合单，不推算历史汇总张数。已知成交额含未结款交易，每笔合单只计一次。利润只统计已结算且已填成本、净到账和额外费用的记录，缺数时显示 —。</p></section>
  <section class="panel">${title('收卡与出卡明细',btn('journalCSV','导出原币账','download','plain'))}
  <div class="filters">${btn('onlyHigh',highOnly?'显示全部':'仅看大额','','compact')}${btn('limit','大额门槛 '+money(highLimit(),0),'adjust','plain')}</div>
- ${journalTable(all.filter(x=>(x.type==='单卡'||x.type==='单卡汇总')&&(!highOnly||highCard(x))))}
+ ${journalTable(rows.filter(x=>(x.type==='单卡'||x.type==='单卡汇总')&&(!highOnly||highCard(x))))}
  <p class="fine">大额单卡按成交总额或净到账中较高者识别，英镑使用预算汇率。请留存卡号、正反面品相、交接证明与结算凭证。高价不等于高利润。</p></section>
  <section class="panel">${title('期初库存与历史收支',btn('newBox','新增原币记录','add','plain'))}
  ${openedCost()}
- ${journalTable(all.filter(x=>x.type==='整盒成交'||x.type==='卡盒采购'||x.type==='整盒存量'))}
+ ${journalTable(rows.filter(x=>x.type==='整盒成交'||x.type==='卡盒采购'||x.type==='整盒存量'))}
  <div class="fxgrid">${stats.map(x=>`<div><small>${x.c} · 卡盒采购池 / 已分摊至单卡</small><b>${currency(x.pool,x.c)} / ${currency(x.allocated,x.c)}</b></div>`).join('')}</div>
  <p class="fine">仅将已拆盒的可归属成本分给单卡。未拆库存和已售整盒的货值单独保留。采购池为历史控制总数，不直接计入单卡损益。拆分汇总时，先将原汇总标为“已转明细”，再录逐张记录。</p></section>
  <section class="panel">${title('核算方法')}<p>单卡利润 = 平台净到账 − 收卡成本或拆盒分摊 − 自付运费等额外费用。平台已经扣掉的佣金不要再填。按每盒所有卡的参考市值占比分摊整盒成本，保留未售卡的份额。同一批次不得既在整盒台账结转，又在单卡页重复扣成本。</p><p class="fine">跨币交易请按银行结汇记录统一成本与收入币种，再在备注中保留原币和汇率。每次转入正式台账前先备份。整盒存量代表期初数量。订单自动占用库存，出售后无需修改期初记录。</p></section>`
@@ -30,12 +30,13 @@ function journalTable(rows){
  return [`<div class="cardtitle">${badges(x)} <b>${esc(x.name)}${x.type==='整盒存量'?' · 期初 × '+x.qty:x.type==='单卡'&&x.qty>1?' · '+x.qty+' 张合单':''}</b><small>${esc(x.channel)} · ${esc(x.type)}</small></div>`,dt(x.soldDate||x.date),chip(x.stage,['已结算','已入账'].includes(x.stage)?'good':'warn')+(x.deliveryState?'<small>'+esc(x.deliveryState)+'</small>':''),m(x.cost),m(x.price),m(x.net),m(F.cardProfit(x)),actions('journal',x)]
  }),'暂无记录。选择“收卡 / 出卡”登记第一张。')
 }
-function journalForm(id,box=false){
+function journalForm(id,box=false,sale=false){
  const r=id?db.journal.find(x=>x.id===id):{type:box?'卡盒采购':'单卡',currency:'GBP',stage:box?'待补录':'持有中',basis:'收卡'};
+ if(sale)Object.assign(r,{stage:'已成交',soldDate:today(),basis:'待确认'});
  editing={k:'journal',id,r};
  const inp=(k,s,t='text',req=false)=>`<label>${s}${Array.isArray(t)?`<select name="${k}">${options(t,r[k])}</select>`:`<input name="${k}" type="${t}" value="${esc(r[k])}" ${req?'required':''} ${t==='number'?'step="0.01" min="0"':'maxlength="240"'}>`}</label>`;
  const num=(k,s)=>inp(k,s,'number');
- drawer(id?'编辑原币记录':'新增原币记录',`<form id="entry"><div class="formgrid">
+ drawer(id?'编辑原币记录':sale?'新增订单 · 单卡买卖':'新增原币记录',`<form id="entry"><div class="formgrid">
  ${inp('type','记录类型',['单卡','单卡汇总','卡盒采购','整盒成交','整盒存量'])+inp('stage','进度',['待补录','持有中','已成交','已结算','已转明细','已入账'])+
  inp('name','卡名 / 编号 / 批次','text',true)+inp('channel','平台 / 供应方','text',true)+inp('currency','统一币种',['GBP','CNY'])+inp('basis','成本来源',['收卡','拆盒分摊','卡盒采购','自拆','待确认'])+
  inp('date','买入日期','date')+inp('soldDate','成交日期','date')+num('cost','成本总额（整条记录合计）')+num('price','成交总额')+num('net','平台净到账')+num('extra','另付费用（无填 0）')+num('qty','数量（单卡填张数，整盒填盒数）')+inp('deliveryState','单卡物流',['','待发货','已发货','已签收'])+inp('note','备注 / 对应盒号')}

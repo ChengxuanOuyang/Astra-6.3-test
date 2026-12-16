@@ -136,8 +136,7 @@ const Finance = (() => {
     const boughtGBP=sum(db.buys,x=>x.qty*x.gbp);
     const stockGBP=round(historicGBP+boughtGBP);
     const stockCNY=sum(base.filter(x=>x.currency==='CNY'),x=>x.cost);
-    const boxIn=round(amount(paid(box),'net')+a.cashIn);
-    const singleIn=amount(paid(single),'net');
+    const {boxIn,singleIn}=cashPeriod(db);
     const singleBuy=amount(single.filter(x=>x.basis==='收卡'),'cost');
     const singleOut=round(singleBuy+amount(single,'extra'));
     const boxOut=round(a.cashOut+amount([...base,...box,...a.old.rows],'extra'));
@@ -165,35 +164,77 @@ const Finance = (() => {
       plannedSpend,plannedBalance,additional,after,full,repeat,cycles,days};
   }
 
-  // 本轮目标包含已接订单。模拟只改变尚未发生的现金流。
-  const comparisonDefaults=()=>({A:6,B:10,price:2700,gbp:225,cards:0,rate:2,ship:25});
-  function compareRecovery(v,inputs){
-    const {price,gbp,cards,rate,ship,A,B}=inputs;
+  // 订单台账只投影来源记录。历史净收不改变当前实物数量。
+  function sales(db) {
+    const regular=db.orders.map(r=>({
+      raw:r,source:'orders',kind:'卡盒代购',date:r.date,day:r.settled||'',stage:stage(r),
+      number:r.number,name:r.buyer,currency:'CNY',qty:r.qty,amount:gross(r),
+      net:active(r)&&r.settled?r.received:null
+    }));
+    const original=journalRows(db).filter(r=>['单卡','单卡汇总','整盒成交'].includes(r.type)&&['已成交','已结算'].includes(r.stage))
+      .map(r=>({
+        raw:r,source:'journal',kind:r.type==='整盒成交'?'卡盒代购':'单卡买卖',
+        date:r.soldDate||r.date||'',day:r.soldDate||r.date||'',stage:r.stage,
+        number:r.id,name:r.name,currency:r.currency,qty:r.qty,amount:r.price,
+        net:r.stage==='已结算'?r.net:null
+      }));
+    return [...regular,...original].map(r=>({...r,channel:r.raw.channel,cny:r.net==null?null:toYuan(r,'net',db.plan.fx)}))
+      .sort((a,b)=>b.date.localeCompare(a.date)||a.number.localeCompare(b.number));
+  }
+  function cashPeriod(db,start='',end=''){
+    const a=report(db,start,end),inTime=d=>(!start&&!end)||period(d,start,end);
+    const paid=sales(db).filter(r=>r.net!=null&&inTime(r.day));
+    const boxIn=sum(paid.filter(r=>r.kind==='卡盒代购'),r=>r.cny);
+    const singleIn=sum(paid.filter(r=>r.kind==='单卡买卖'),r=>r.cny);
+    const inflow=round(boxIn+singleIn);
+    const rows=journalRows(db),amount=(list,key)=>sum(list,r=>toYuan(r,key,db.plan.fx));
+    const history=amount(rows.filter(r=>r.type==='卡盒采购'&&inTime(r.date)),'cost');
+    const singleBuy=amount(rows.filter(r=>['单卡','单卡汇总'].includes(r.type)&&r.basis==='收卡'&&inTime(r.date)),'cost');
+    const extra=amount(rows.filter(r=>inTime(r.soldDate||r.date)),'extra');
+    const spent=round(history+a.cashOut+singleBuy+extra);
+    return {a,paid,boxIn,singleIn,inflow,history,singleBuy,extra,spent,balance:round(inflow-spent)};
+  }
+  const projectionDefaults=()=>({qty:6,price:2700,gbp:225,cards:0,rate:2,ship:25});
+  function projection(v,inputs){
+    const {price,gbp,cards,rate,ship,qty}=inputs;
     const limits={price:[.01,1e7],gbp:[.01,1e6],cards:[0,1e9],rate:[0,100],ship:[0,1e6]};
     for(const [k,[min,max]] of Object.entries(limits)){
       const n=inputs[k];
       if(!Number.isFinite(n)||n<min||n>max||round(n)!==n)throw Error('请检查金额和费率，最多填写两位小数。');
     }
-    if(![A,B].every(n=>Number.isInteger(n)&&n>=v.occupied&&n<=10000))
-      throw Error('销量须为 '+v.occupied+' 至 10,000 的整数，含本轮已接订单。');
+    const min=v.occupied,limit=Math.max(10000,min);
+    if(!Number.isInteger(qty)||qty<min||qty>limit)
+      throw Error('销量须为 '+min+' 至 '+limit+' 的整数，含本轮已接订单。');
     const current=v.a.groups.at(-1),fx=current.plan.fx;
     const received=v.a.data.at(-1).qty,scheduled=v.b.scheduledQty;
     const inTransit=sum(current.orders.filter(x=>x.issue==='正常'&&!x.settled),
       x=>expected(x)-(x.shipped?0:x.delivery));
     const fee=round(price*rate/100),unit=round(price-fee-ship);
     const planCost=round(scheduled*gbp*fx);
-    const scenario=qty=>{
-      const future=qty-v.occupied;
-      const extra=Math.max(0,qty-received-scheduled);
+    function at(n){
+      const future=n-min,extra=Math.max(0,n-received-scheduled);
       const toBuy=scheduled+extra,gbpCost=round(toBuy*gbp);
       const addedCost=round(planCost+round(extra*gbp*fx));
       const spent=round(v.spent+addedCost);
-      const boxes=round(future*unit),beforeCards=round(v.inflow+inTransit+boxes);
-      const receipts=round(beforeCards+cards),balance=round(receipts-spent);
-      return {qty,future,extra,toBuy,gbpCost,addedCost,spent,boxes,receipts,balance,
-        recovery:div(receipts,spent),gap:Math.max(0,-balance),requiredCards:Math.max(0,round(spent-beforeCards))};
-    };
-    return {A:scenario(A),B:scenario(B),received,scheduled,fee,unit,fx,inTransit};
+      const boxes=round(future*unit),receipts=round(v.inflow+inTransit+boxes+cards);
+      const balance=round(receipts-spent);
+      return {qty:n,future,extra,toBuy,gbpCost,addedCost,spent,boxes,receipts,balance,
+        recovery:spent?Math.min(1,Math.max(0,receipts/spent)):null,
+        profitRatio:div(Math.max(0,balance),spent),gap:Math.max(0,-balance)};
+    }
+    // 库存用完时斜率变化。先在已有货物内查找，再判断补货后能否覆盖缺口。
+    const edge=Math.min(limit,received+scheduled);
+    let lo=min,hi=at(edge).balance>=0?edge:limit;
+    let threshold=null;
+    if(at(lo).balance>=0&&at(lo).spent>0)threshold=lo;
+    else if(at(hi).spent>0&&at(hi).balance>=0){
+      while(lo<hi){
+        const mid=Math.floor((lo+hi)/2),s=at(mid);
+        if(s.spent>0&&s.balance>=0)hi=mid;else lo=mid+1;
+      }
+      threshold=lo;
+    }
+    return {result:at(qty),at,min,limit,threshold,received,scheduled,fee,unit,fx,inTransit,marginal:round(unit-gbp*fx)};
   }
 
   // 已排期的盒数优先占用本轮预算。实际入库后按关联编号抵减预估。
@@ -319,6 +360,6 @@ const Finance = (() => {
     }
     return db;
   }
-  return {comparisonDefaults,compareRecovery,pendingPlans,mergeChanges,project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
+  return {sales,cashPeriod,projectionDefaults,projection,pendingPlans,mergeChanges,project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
 })();
 if(typeof module!=='undefined') module.exports=Finance;
