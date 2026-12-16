@@ -118,6 +118,84 @@ nav{gap:clamp(13px,1.45vw,29px)}.historic{margin-bottom:20px;border-color:#76613
 @media print{.stream{display:flex!important}.math .streams{gap:15px}.math .lines>div{padding:2px 0}.capital strong{font-size:21px}}
 .bridge{font-size:14px;background:#1b31516b;border-left:2px solid #d3ac6b;border-radius:3px;padding:9px 13px;margin-top:16px;color:#c7d6ee;line-height:1.8}.bridge b{color:var(--gold);white-space:nowrap}
 @media(max-width:620px){.bridge{font-size:12px}.stream span{min-width:0;overflow-wrap:anywhere}.metric>div{font-size:13px}}
+
+/* 同一套价格假设下的两个销售目标 */
+.payback{scroll-margin-top:94px;margin-bottom:20px;border-color:#425979}
+.payback .head,.pb-actions,.pb-basis,.pb-top,.pb-step,.pb-step label,.pb-top b,.pb-compare,.round-settings{display:flex;align-items:center;gap:12px}
+.payback .head,.pb-basis,.pb-top,.round-settings{justify-content:space-between;flex-wrap:wrap}
+.pb-actions{gap:18px;color:#c0d5f3}.pb-actions .ico{width:16px}
+.pb-fields{display:grid;grid-template-columns:1fr 1fr .8fr .85fr 1.4fr;gap:14px}
+.pb-fields label{font-size:14px;color:#c2d1e8;min-width:0}
+.pb-fields span{display:flex;align-items:center;margin-top:6px;background:#081426;border:1px solid #364d6b;border-radius:8px;padding-left:14px}
+.pb-fields span:focus-within,.pb-step:focus-within{border-color:var(--gold);box-shadow:0 0 0 2px #efd09922}
+.pb-fields i{font:500 16px Arial;color:var(--blue)}
+.pb-fields input,.pb-step input{background:transparent;outline:none;border:0;font:600 18px Arial;color:var(--ink);font-variant-numeric:tabular-nums}
+.payback input[aria-invalid=true]{color:#ffaaaa;background:#ff888818}
+.pb-fields label:last-child span{border-color:#387269;background:#112b3666}.pb-fields label:last-child i{color:var(--green)}
+.pb-basis,.round-settings{font-size:14px;color:#b6c9e3;gap:6px 16px;margin:13px 0 16px}
+.pb-basis b{color:var(--green);font-size:16px}.pb-error{color:#ffb3a9}
+.pb-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.pb-pair article{--tone:#95c8ff;min-width:0;border:1px solid #41618b;padding:18px 22px 12px;border-radius:12px;background:radial-gradient(ellipse at top left,#264b784d,transparent 72%),#0c192d}
+.pb-pair article+article{--tone:#f2cf91;border-color:#796541;background:radial-gradient(ellipse at top left,#6b543840,transparent 75%),#111c2e}
+.pb-top b{font-weight:550;color:var(--tone);gap:10px}
+.pb-top i{display:grid;place-items:center;width:26px;height:26px;border:1px solid currentColor;border-radius:5px;font:600 16px Georgia}
+.pb-step{gap:0;background:#071327a6;border:1px solid #546986;border-radius:8px}
+.pb-step label{gap:2px;padding-right:12px;font-size:14px;color:#cbdbf0;white-space:nowrap}
+.pb-step input{width:64px;padding:0 1px;text-align:center;height:36px;appearance:textfield}
+.pb-step input::-webkit-inner-spin-button,.pb-step input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.pb-step button{border:none;color:var(--tone);background:transparent;width:40px;height:37px;padding:0;font-size:21px}
+.pb-step button:hover{background:#ffffff14}
+.pb-stats{display:grid;grid-template-columns:minmax(95px,29%) minmax(0,1fr);align-items:center;gap:clamp(16px,2vw,40px);margin:14px 0 16px}
+.pb-dial{color:var(--tone);position:relative;max-width:148px;width:100%;margin:auto;container-type:inline-size}
+.pb-dial svg{display:block;width:100%;overflow:visible}
+.pb-fill{filter:drop-shadow(0 0 3px currentColor);transition:stroke-dashoffset .42s cubic-bezier(.2,.7,.27,1),opacity .25s}
+.pb-dial div{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px}
+.pb-dial b{font:600 16px/1.15 Arial;font-size:15cqw;letter-spacing:-.035em}.pb-dial small{font-size:clamp(10px,10cqw,13px)}
+.pb-balance{overflow-wrap:anywhere}.pb-balance small{font-size:15px;color:#c5d4e9}
+.pb-balance strong{display:block;font:600 clamp(23px,2.48vw,38px)/1.28 Arial;letter-spacing:-.025em;margin:3px 0 5px}
+.pb-balance span{color:#b0c4e0;font-size:14px}
+.pb-done .pb-balance strong,.pb-done .pb-dial{color:var(--green)}
+.pb-pair dl{margin:0;border-block:1px solid #63779955;padding:10px 0}
+.pb-pair dl div{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;padding:3px 0;font-size:14px}
+.pb-pair dt{color:#b6c9e1}.pb-pair dd{font-size:15px;font-weight:550;margin:0 0 0 auto}
+.pb-pair .pb-match{color:var(--tone);font-size:14px;background:transparent;border:0;padding:11px 0 2px;white-space:normal}
+.pb-match:enabled:hover{text-decoration:underline;text-underline-offset:4px}
+.pb-match:disabled{color:var(--green);opacity:1}
+.pb-compare{background:#1c31516e;border-radius:7px;padding:12px 16px;margin-top:15px;font-size:15px;color:#dbe8fa;overflow-wrap:anywhere}
+.pb-compare .ico{color:var(--gold)}
+.pb-invalid :is(.pb-compare,.pb-stats,dl,.pb-match,details,.pb-basis){visibility:hidden}
+.pb-invalid .pb-error{position:absolute;left:25px;right:25px}
+.pb-invalid .pb-top{position:relative}
+.pb-invalid article::after{content:"请检查上方输入";display:block;position:absolute;top:50%;left:0;right:0;text-align:center;color:var(--muted)}
+.pb-pair article{position:relative}
+.pb-detail{margin-top:10px}.pb-detail :is(td,th){text-align:right;padding:7px 15px}.pb-detail :is(td,th):first-child{text-align:left}
+.round-settings{margin:-4px 0 18px;justify-content:flex-start}.round-settings button{color:var(--blue)}
+@media(max-width:1030px){
+ .pb-pair article{padding:14px}.pb-fields{gap:10px}.pb-stats{gap:14px}
+ .pb-pair{gap:12px}.pb-balance span{font-size:13px}.pb-balance small{font-size:14px}
+}
+@media(max-width:870px){
+ .payback{scroll-margin-top:118px}.pb-fields{grid-template-columns:repeat(4,minmax(0,1fr))}.pb-fields label:last-child{grid-column:1/-1}
+ .pb-stats{grid-template-columns:minmax(86px,31%) minmax(0,1fr)}.pb-step button{width:34px}
+ .pb-balance strong{font-size:21px}.pb-top{gap:6px}.pb-balance span{font-size:12px}
+}
+@media(max-width:730px){
+ .pb-pair{grid-template-columns:minmax(0,1fr)}.pb-stats{margin:10px 0;gap:16px}.pb-dial{max-width:120px}
+ .pb-balance strong{font-size:clamp(21px,6vw,28px)}.pb-step button{width:39px;height:39px}
+ .pb-pair article{padding:12px 14px}.pb-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pb-basis,.round-settings,.pb-compare,.payback .math,.pb-fields label{font-size:13px}
+ .pb-compare{padding:10px}.pb-pair dl div{padding:2px 0;font-size:13px}.pb-pair dd{font-size:14px}
+ .pb-actions{gap:12px}.pb-actions button{font-size:13px}.pb-fields span{padding-left:9px;margin-top:2px}.pb-fields input{padding:6px 9px}
+ .pb-detail :is(td,th){font-size:12px;padding:6px}.pb-detail :is(td,th):first-child{white-space:normal}
+}
+@media(max-width:390px){
+ .pb-step input{width:52px;font-size:16px}.pb-top b{gap:5px;font-size:14px}.pb-top i{font-size:13px;width:19px;height:20px}
+ .pb-stats{gap:9px;grid-template-columns:31% minmax(0,1fr)}.pb-balance strong{font-size:20px}
+ .pb-dial small{font-size:9px}.pb-pair article{padding:10px}
+}
+@media print{.payback{break-inside:avoid}.payback button{display:none}.pb-dial{max-width:96px}}
+@media(max-width:420px){.pb-basis{font-size:12px}.pb-basis b{font-size:14px}.pb-actions{gap:10px}.pb-pair .pb-match{font-size:13px}.pb-step input{width:50px}}
+@media(max-width:360px){.pb-top i{display:none}.pb-top{gap:3px}.pb-step button{width:32px}.pb-step label{padding-right:7px}.pb-match{font-size:12px}}
 </style>
 </head><body>
 <div id="ambience"></div><canvas id="stars" aria-hidden="true"></canvas>
@@ -294,6 +372,37 @@ const Finance = (() => {
       plannedSpend,plannedBalance,additional,after,full,repeat,cycles,days};
   }
 
+  // 本轮目标包含已接订单。模拟只改变尚未发生的现金流。
+  const comparisonDefaults=()=>({A:6,B:10,price:2700,gbp:225,cards:0,rate:2,ship:25});
+  function compareRecovery(v,inputs){
+    const {price,gbp,cards,rate,ship,A,B}=inputs;
+    const limits={price:[.01,1e7],gbp:[.01,1e6],cards:[0,1e9],rate:[0,100],ship:[0,1e6]};
+    for(const [k,[min,max]] of Object.entries(limits)){
+      const n=inputs[k];
+      if(!Number.isFinite(n)||n<min||n>max||round(n)!==n)throw Error('请检查金额和费率，最多填写两位小数。');
+    }
+    if(![A,B].every(n=>Number.isInteger(n)&&n>=v.occupied&&n<=10000))
+      throw Error('销量须为 '+v.occupied+' 至 10,000 的整数，含本轮已接订单。');
+    const current=v.a.groups.at(-1),fx=current.plan.fx;
+    const received=v.a.data.at(-1).qty,scheduled=v.b.scheduledQty;
+    const inTransit=sum(current.orders.filter(x=>x.issue==='正常'&&!x.settled),
+      x=>expected(x)-(x.shipped?0:x.delivery));
+    const fee=round(price*rate/100),unit=round(price-fee-ship);
+    const planCost=round(scheduled*gbp*fx);
+    const scenario=qty=>{
+      const future=qty-v.occupied;
+      const extra=Math.max(0,qty-received-scheduled);
+      const toBuy=scheduled+extra,gbpCost=round(toBuy*gbp);
+      const addedCost=round(planCost+round(extra*gbp*fx));
+      const spent=round(v.spent+addedCost);
+      const boxes=round(future*unit),beforeCards=round(v.inflow+inTransit+boxes);
+      const receipts=round(beforeCards+cards),balance=round(receipts-spent);
+      return {qty,future,extra,toBuy,gbpCost,addedCost,spent,boxes,receipts,balance,
+        recovery:div(receipts,spent),gap:Math.max(0,-balance),requiredCards:Math.max(0,round(spent-beforeCards))};
+    };
+    return {A:scenario(A),B:scenario(B),received,scheduled,fee,unit,fx,inTransit};
+  }
+
   // 已排期的盒数优先占用本轮预算。实际入库后按关联编号抵减预估。
   function pendingPlans(db){
     return (db.purchasePlans||[]).map(x=>{
@@ -417,7 +526,7 @@ const Finance = (() => {
     }
     return db;
   }
-  return {pendingPlans,mergeChanges,project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
+  return {comparisonDefaults,compareRecovery,pendingPlans,mergeChanges,project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
 })();
 if(typeof module!=='undefined') module.exports=Finance;
 </script><script>'use strict';
@@ -568,7 +677,8 @@ function runway(v){
  const watch=(cycles===null?'每轮净贡献需转正':cycles>0&&days!==null?'约 '+fmt(days,0)+' 天 · 每轮 '+p.cycleDays+' 天':'每轮净贡献 '+money(v.repeat));
  const explain=b.old.qty&&!b.posted&&!v.occupied&&!v.a.opex&&v.additional>=0?
     `<div class="bridge">期初库存货值 <b>${money(b.old.estimate)}</b> ＋ 整盒预算利润 <b>${money(b.profit)}</b> ＝ 预计新增净现金 <b>${money(v.additional)}</b>${b.old.missing?'　·　旧盒单价暂按 '+pounds(p.gbp):''}</div>`:'';
- return `<section class="panel runway">${title('回本推演',btn('plan','调整预算','adjust','plain'))}
+ return `<section class="panel runway">${title('整轮预算与回本周期',btn('movie','批次推演','play','plain'))}
+ <div class="round-settings"><span>按批次预算计算　售价 ${money(p.price,0)} · 进价 ${pounds(p.gbp)} · 含包装、售后和杂费</span>${btn('plan','调整预算','adjust','plain')}</div>
  <div class="road">
  ${step('01　代购计划 · '+b.qty+' 盒',(b.old.qty?'期初 '+b.old.qty+' + ':'')+(b.posted?'已购 '+b.posted+' + ':'')+'待购 '+b.need+' 盒','当前可售 '+v.a.available+' 盒 · 本轮占用 '+v.occupied+' 盒')}
  ${step('02　本轮待购总额',pounds(b.addGBP),(b.scheduledQty?'含排期 '+pounds(b.scheduledGBP)+' · ':'')+'购齐后累计 '+funded(v,b.addGBP))}
@@ -629,6 +739,164 @@ function supplyNote(a,b,detail=false){
  ${opened.length?journalTable(opened):''}
  <p class="fine">自拆采购已包含在项目总投入内，单卡后续分摊不再扣现金。待购物品实际买到后按小票入库一次。</p></section>`;
 }
+</script><script>'use strict';
+// 仅存界面参数，不向实账写入采购、订单或收款。
+const Payback=(()=>{
+ const memory=new Map();
+ const key=()=>`camelot-comparison-v1-${demo?'demo':globalThis.personalSeed?'private':'public'}`;
+ const defaults=v=>{
+   const x=F.comparisonDefaults();
+   x.A=Math.max(x.A,v.occupied);x.B=Math.max(x.B,v.occupied);
+   return x;
+ };
+ function read(v){
+   const x=defaults(v);
+   try{
+     const stored=memory.get(key())||(!demo&&JSON.parse(localStorage.getItem(key())));
+     if(!stored)return x;
+     const y=Object.fromEntries(Object.keys(x).map(k=>[k,stored[k]??x[k]]));
+     for(const k of ['A','B'])y[k]=Math.max(y[k],v.occupied);
+     F.compareRecovery(v,y);return y;
+   }catch{return x}
+ }
+ function remember(x){
+   memory.set(key(),x);
+   if(!demo)try{localStorage.setItem(key(),JSON.stringify(x))}catch{}
+ }
+ function boxPanel(k){
+   return `<article data-case="${k}" aria-label="方案 ${k}">
+    <div class="pb-top">
+     <b><i>${k}</i>预计售出</b>
+     <div class="pb-step">
+      <button type="button" data-shift="-1" aria-label="方案 ${k} 减一盒">−</button>
+      <label><input type="number" inputmode="numeric" step="1" id="pb-${k}" data-param="${k}" min="0" max="10000" aria-label="方案 ${k} 预计销售盒数" required> 盒</label>
+      <button type="button" data-shift="1" aria-label="方案 ${k} 加一盒">＋</button>
+     </div>
+    </div>
+    <div class="pb-stats">
+     <div class="pb-dial" role="img">
+      <svg viewBox="0 0 120 120" aria-hidden="true" fill="none">
+       <circle r="57" cx="60" cy="60" pathLength="180" stroke-dasharray="0.5 2.5" stroke-width="2.8" stroke="currentColor" opacity=".6"/>
+       <circle r="49" cx="60" cy="60" stroke-width="6" stroke="#293c58"/>
+       <circle class="pb-fill" r="49" cx="60" cy="60" pathLength="100" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 60 60)"/>
+      </svg>
+      <div><b data-value="rate"></b><small>回本进度</small></div>
+     </div>
+     <div class="pb-balance" aria-live="polite" aria-atomic="true">
+      <small data-value="status"></small>
+      <strong data-value="balance"></strong>
+      <span data-value="purchase"></span>
+     </div>
+    </div>
+    <dl>${[['boxes','新增整盒净回款'],['receipts','预计累计净回款'],['spent','预计累计投入']].map(([name,label])=>`<div><dt>${label}</dt><dd data-value="${name}"></dd></div>`).join('')}</dl>
+    <button class="pb-match" type="button" data-match="${k}"></button>
+   </article>`;
+ }
+ function render(){
+   const field=(k,label,unit,max=1e6,min=0)=>`<label>${label}<span><i>${unit}</i><input type="number" inputmode="decimal" id="pb-${k}" data-param="${k}" min="${min}" max="${max}" step=".01" required></span></label>`;
+   return `<section class="panel payback" id="payback" aria-label="回本推演">
+     ${title('回本推演 · 销量对比',`<div class="pb-actions"><button type="button" class="plain" data-reset>恢复默认</button><button type="button" class="compact" data-csv>${ic('download')}导出对比</button></div>`)}
+     <div class="pb-fields">
+      ${field('price','每盒售价','¥',1e7,.01)}
+      ${field('gbp','每盒采购价','£',1e6,.01)}
+      ${field('rate','平台费率','%',100)}
+      ${field('ship','每盒运费','¥')}
+      ${field('cards','预计新增单卡净回款','¥',1e9)}
+     </div>
+     <div class="pb-basis"></div>
+     <p role="alert" class="pb-error"></p>
+     <div class="pb-pair">${boxPanel('A')}${boxPanel('B')}</div>
+     <div class="pb-compare" aria-live="polite"></div>
+     <details class="math"><summary>查看计算明细与假设</summary>
+      <div class="pb-detail"></div>
+      <p class="fine">销量含本轮已接订单，已结算的金额和已入库的成本沿用实账。待结订单按实际应收扣未付运费估算，售后中的未结订单暂不预估收入。已安排的采购按模拟进价计入，超过现货和排期的部分按需补货。<br>新增单卡净回款仅填预计未来还能收回的金额，两组共用这笔假设。回本进度按预计累计净回款除以预计累计投入计算。只从模拟售价中扣平台费和运费。下方整轮预算另计包装、售后及杂费。推演设置只保存在本机，不更改实账。</p>
+     </details>
+   </section>`;
+ }
+ function rows(v,x,r){
+   const pair=(label,fn)=>[label,fn(r.A),fn(r.B)];
+   const both=(label,n)=>[label,n,n];
+   return [['项目','方案 A','方案 B'],pair('本轮销量（盒）',s=>s.qty),
+     both('本轮已接单（盒）',v.occupied),both('本轮已入库（盒）',r.received),both('已排期待购（盒）',r.scheduled),
+     pair('排期以外补购（盒）',s=>s.extra),both('模拟采购单价（£）',x.gbp),both('人民币 / 英镑',r.fx),
+     pair('待购货款（£）',s=>s.gbpCost),pair('待购货款（¥）',s=>s.addedCost),both('累计已支出（¥）',v.spent),
+     pair('预计累计投入（¥）',s=>s.spent),both('模拟售价（¥）',x.price),both('平台费率（%）',x.rate),
+     both('每盒扣费（¥）',r.fee),both('每盒运费（¥）',x.ship),both('每盒净回款（¥）',r.unit),
+     both('已有净回款（¥）',v.inflow),both('在途订单预计净回款（¥）',r.inTransit),
+     pair('新增销量（盒）',s=>s.future),pair('新增整盒净回款（¥）',s=>s.boxes),
+     both('新增单卡净回款（¥）',x.cards),pair('预计累计净回款（¥）',s=>s.receipts),
+     pair('回本进度',s=>pct(s.recovery)),pair('回本缺口（¥）',s=>s.gap),pair('回本后结余（¥）',s=>Math.max(0,s.balance))];
+ }
+ const pct=n=>n===null?'—':fmt(n*100,2)+'%';
+ function attach(root,v){
+   const el=s=>root.querySelector(s),input=k=>el(`#pb-${k}`);
+   const controls=[...root.querySelectorAll('input')];
+   const details=el('details'),csv=el('[data-csv]');
+   let x,r;
+   function breakdown(){
+     if(!r||!details.open)return;
+     const [head,...data]=rows(v,x,r);
+     el('.pb-detail').innerHTML=table(head,data.map(row=>row.map(n=>typeof n==='number'?fmt(n,row[0]==='人民币 / 英镑'?Math.max(3,String(n).split('.')[1]?.length||0):Number.isInteger(n)?0:2):esc(n))));
+   }
+   function draw(k){
+     const card=el(`[data-case="${k}"]`),s=r[k],done=s.balance>=0;
+     const set=(name,value)=>card.querySelector(`[data-value="${name}"]`).textContent=value;
+     card.classList.toggle('pb-done',done);
+     const arc=card.querySelector('.pb-fill'),percent=Math.min(100,Math.max(0,(s.recovery??0)*100));
+     arc.style.strokeDashoffset=String(100-percent);
+     arc.style.opacity=percent>0?'1':'0';
+     card.querySelector('.pb-dial').setAttribute('aria-label',`方案 ${k} 回本进度 ${pct(s.recovery)}`);
+     card.querySelector('[data-shift="-1"]').disabled=s.qty<=v.occupied;
+     card.querySelector('[data-shift="1"]').disabled=s.qty>=10000;
+     const label=pct(s.recovery);
+     set('rate',label);
+     card.querySelector('[data-value="rate"]').style.fontSize=Math.min(15,106/label.length)+'cqw';
+     set('status',s.balance<0?'距离回本还差':s.balance>0?'回本后结余':'已回本 · 收支平衡');
+     set('balance',money(Math.abs(s.balance)));set('purchase',s.toBuy?`还需购入 ${s.toBuy} 盒 · ${pounds(s.gbpCost)}`:'现有库存足够');
+     for(const name of ['boxes','receipts','spent'])set(name,money(s[name]));
+     const match=card.querySelector('[data-match]');
+     match.textContent=s.requiredCards?(x.cards===s.requiredCards?'已填入回本所需金额':`填入回本所需金额 ${money(s.requiredCards)}　↗`):'无需额外单卡回款';
+     match.disabled=!s.requiredCards||x.cards===s.requiredCards||s.requiredCards>1e9;
+     match.title='将新增单卡净回款设为本方案的回本门槛，两组同步更新';
+   }
+   function update(save=true){
+     x=Object.fromEntries(controls.map(t=>[t.dataset.param,t.valueAsNumber]));
+     for(const t of controls)t.setAttribute('aria-invalid',String(!t.validity.valid));
+     try{r=F.compareRecovery(v,x)}catch(e){
+       r=null;csv.disabled=true;el('.pb-error').textContent=e.message;
+       root.classList.add('pb-invalid');return;
+     }
+     csv.disabled=false;root.classList.remove('pb-invalid');el('.pb-error').textContent='';
+     if(save)remember(x);
+     el('.pb-basis').innerHTML=`<span>每盒净回款 <b>${money(r.unit)}</b>　扣费 ${money(r.fee)} · 运费 ${money(x.ship)}</span><span>已入库 ${r.received} 盒 · 已排期 ${r.scheduled} 盒 · 汇率 ${r.fx}</span>`;
+     draw('A');draw('B');
+     const [lower,higher]=x.A<=x.B?[r.A,r.B]:[r.B,r.A];
+     const gain=F.round(higher.balance-lower.balance),cost=F.round(higher.gbpCost-lower.gbpCost);
+     const change=lower.balance<=0&&higher.balance<=0?(gain<0?'回本缺口扩大':'回本缺口缩小'):(gain<0?'预计现金结余减少':'预计现金结余增加');
+     el('.pb-compare').innerHTML=higher.qty===lower.qty?'两组销量相同，调整任一组盒数即可比较。':
+       `${ic('trend')}<span>从 ${lower.qty} 盒到 ${higher.qty} 盒，${cost?'需多投入 <b>'+pounds(cost)+'</b>':'无需再补货'}，${change} <b class="${gain<0?'danger':'good'}">${money(Math.abs(gain))}</b>。</span>`;
+     breakdown();
+   }
+   function fill(values,save){
+     for(const t of controls)t.value=values[t.dataset.param];update(save);
+   }
+   input('A').min=input('B').min=v.occupied;
+   root.oninput=()=>update();
+   details.ontoggle=breakdown;
+   root.onclick=e=>{
+     const button=e.target.closest('button');if(!button)return;
+     const {shift,match}=button.dataset;
+     if(shift){
+       const field=button.closest('article').querySelector('input');
+       field.value=Math.min(10000,Math.max(v.occupied,(Math.round(field.valueAsNumber)||0)+Number(shift)));update();
+     }else if(button.hasAttribute('data-reset'))fill(defaults(v),true);
+     else if(r&&match){input('cards').value=r[match].requiredCards;update()}
+     else if(r&&button===csv)saveCSV('回本推演',rows(v,x,r));
+   };
+   fill(read(v),false);
+ }
+ return {render,attach};
+})();
 </script><!--LOCAL_SEED--><script>'use strict';
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s)), F=Finance;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -682,10 +950,11 @@ function layout(){
   const hero=page?`<div class="mini wrap"><div class="chapter"><button class="guideIcon" data-do="companions" aria-label="英灵图鉴">${avatar([0,1,3,5,8,7,4][page])}</button><div><div class="eyebrow">CAMELOT &nbsp; / &nbsp; 0${page+1} &nbsp; ${eng}</div><h1>${t}</h1></div></div>${btn(command,page===4?'导出报表':page===6?'收卡 / 出卡':'新增'+labels[command],page===4?'download':'add','primary')}</div>`:
    `<div class="wrap headline"><div class="eyebrow"><i></i> BATCH &nbsp; ${String(a.groups.length).padStart(2,'0')} <b></b> 代购计划 &nbsp;·&nbsp; ${b.qty} 盒</div>
    <h1>2026 Topps Chrome F1</h1><em>LogoFractor Edition</em>
-   <div class="cta">${btn('orders','新建订单','add','primary')}${btn('plan','调整预算','adjust')}${btn('movie','批次推演','play','ghost')}</div></div>`;
+   <div class="cta">${btn('orders','新建订单','add','primary')}${btn('plan','调整预算','adjust')}${btn('compare','回本推演','trend')}</div></div>`;
   $('main').innerHTML=`<section class="hero ${page?'inner':''}"><div class="vista"></div><div class="art"></div><div class="shade"></div>${hero}</section>
   <div class="wrap content">${[0,4].includes(page)?historic():''}${demo?'<div class="notice">当前为虚构演示，修改不会写入正式账本。'+btn('safe','退出演示')+'</div>':readOnly?'<div class="notice">浏览器未开放本地存储，修改只在本次会话生效，请及时备份。</div>':''}
   ${[overview,inventory,orders,costs,report,market,singles][page](p,b,a)}</div>`;
+  if(page===0)Payback.attach($('#payback'),F.project(db));
   $('footer').innerHTML=`<div class="wrap"><span>✧ &nbsp; CAMELOT &nbsp; / &nbsp; LF-01</span><span>${demo?'演示账本':readOnly?'临时会话':'本机账本'} &nbsp; · &nbsp; CNY &nbsp; · &nbsp; ${btn('guide','指标口径与帮助')}</span></div>`;
   const activeNav=document.querySelector('nav .selected');if(activeNav&&innerWidth<870)$('nav').scrollLeft=activeNav.offsetLeft-innerWidth/2;
   $('#hint').style.display='none';
@@ -702,7 +971,7 @@ function overview(p,b,a){
    card('批次保本单价',money(b.breakeven),'预算成交 '+money(p.price,0)+' / 盒','coin')+
    card('覆盖本批成本',b.recover&&b.recover<=b.qty?b.recover+' <small>/ '+b.qty+' 盒</small>':'批内未覆盖','仅衡量本批货值与杂费','target');
   let list=live?[['采购成本',a.cogs],['平台扣费',a.fees],['发货履约',a.freight],['期间费用',a.opex]]:[['采购货值',b.purchase],['平台扣费',b.qty*b.fee],['物流与售后',b.qty*b.fulfill],['批次杂费',p.fixed]];
-  return `${runway(v)}<div class="switchline"><h2>${ic('spark')}整盒代购</h2><div class="tabs">${btn('forecast','预算推演','',!live?'on':'')}${btn('actual','逐笔实账','',live?'on':'')}</div></div>
+  return `${Payback.render()}${runway(v)}<div class="switchline"><h2>${ic('spark')}整盒代购</h2><div class="tabs">${btn('forecast','预算推演','',!live?'on':'')}${btn('actual','逐笔实账','',live?'on':'')}</div></div>
    <div class="deck">${metrics}</div>
    <div class="columns"><section class="panel">${title(live?'整盒结算走势':'项目现金回本曲线',chip(live?'按结款日':'情景推演'))}
    ${live?settlementChart(a):recoveryPlot(v)}</section><section class="panel">${title('整盒成本'+(live?' · 累计':' · 本批'),chip(live?'逐笔实账':'全售预算'))}${live&&a.cogs===null?'<div class="empty">请在采购库存页补齐期初总货值后核算。</div>':donut(list)}
@@ -963,8 +1232,11 @@ function exportCSV(){
  page===3?[['日期','平台','类型','金额','备注','凭证'],...db.costs.filter(x=>(!start||x.date>=start)&&(!end||x.date<=end)).map(x=>[x.date,x.channel,x.kind,x.amount,x.note,x.file?.name])]:
  page===5?[['日期','平台','盒封','类型','币种','单盒价格','证据','说明'],...[...markets,...db.quotes].map(x=>[x.date,x.channel,x.seal,x.kind,x.currency,x.price,x.url,x.note])]:
  [...cashSummary(F.project(db)),[],['整盒逐笔报表',start||'全部',end||'至今'],['损益','人民币'],...statements(a),[],['现金','人民币'],...cashLines(a),[],...indicators(a)];
+ saveCSV(pages[page][1],arr);
+}
+function saveCSV(name,arr){
  const csv=arr.map(row=>row.map(v=>{let s=String(v??'');if(typeof v==='string'&&/^[\s]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}).join(',')).join('\r\n');
- download((demo?'演示-':'')+pages[page][1]+'-'+today()+'.csv','\ufeff'+csv,'text/csv;charset=utf-8')
+ download((demo?'演示-':'')+name+'-'+today()+'.csv','\ufeff'+csv,'text/csv;charset=utf-8')
 }
 function guide(){
  drawer('指标口径与帮助',`<h3>全项目回本</h3><p>累计净到账包括整盒与单卡。支出包括历史卡盒、新增采购、外购单卡及已登记费用。期初库存可直接销售，旧盒货值和拆盒分摊不再扣现金。项目现金转正与单批盈利分别判断。</p><h3>从采购到回款</h3><p>先按小票登记实际入库，再建销售订单。未付款也会占货。依次记录付款、发货、到货与结款，评价可在到货后单独填写。售后中暂停确认利润，未结清的整单退回需先核销并另外登记损失。</p>
@@ -1052,6 +1324,7 @@ async function click(a){
  case 'print':window.print();break;
  case 'month':start=today().slice(0,8)+'01';end=today();layout();break;
  case 'reset':start=end='';layout();break;
+ case 'compare':$('#payback').scrollIntoView({behavior:reduced?'instant':'smooth',block:'start'});break;
  case 'movie':movie();break;
  case 'endMovie':$('#cinema').close();break;
  }

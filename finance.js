@@ -165,6 +165,37 @@ const Finance = (() => {
       plannedSpend,plannedBalance,additional,after,full,repeat,cycles,days};
   }
 
+  // 本轮目标包含已接订单。模拟只改变尚未发生的现金流。
+  const comparisonDefaults=()=>({A:6,B:10,price:2700,gbp:225,cards:0,rate:2,ship:25});
+  function compareRecovery(v,inputs){
+    const {price,gbp,cards,rate,ship,A,B}=inputs;
+    const limits={price:[.01,1e7],gbp:[.01,1e6],cards:[0,1e9],rate:[0,100],ship:[0,1e6]};
+    for(const [k,[min,max]] of Object.entries(limits)){
+      const n=inputs[k];
+      if(!Number.isFinite(n)||n<min||n>max||round(n)!==n)throw Error('请检查金额和费率，最多填写两位小数。');
+    }
+    if(![A,B].every(n=>Number.isInteger(n)&&n>=v.occupied&&n<=10000))
+      throw Error('销量须为 '+v.occupied+' 至 10,000 的整数，含本轮已接订单。');
+    const current=v.a.groups.at(-1),fx=current.plan.fx;
+    const received=v.a.data.at(-1).qty,scheduled=v.b.scheduledQty;
+    const inTransit=sum(current.orders.filter(x=>x.issue==='正常'&&!x.settled),
+      x=>expected(x)-(x.shipped?0:x.delivery));
+    const fee=round(price*rate/100),unit=round(price-fee-ship);
+    const planCost=round(scheduled*gbp*fx);
+    const scenario=qty=>{
+      const future=qty-v.occupied;
+      const extra=Math.max(0,qty-received-scheduled);
+      const toBuy=scheduled+extra,gbpCost=round(toBuy*gbp);
+      const addedCost=round(planCost+round(extra*gbp*fx));
+      const spent=round(v.spent+addedCost);
+      const boxes=round(future*unit),beforeCards=round(v.inflow+inTransit+boxes);
+      const receipts=round(beforeCards+cards),balance=round(receipts-spent);
+      return {qty,future,extra,toBuy,gbpCost,addedCost,spent,boxes,receipts,balance,
+        recovery:div(receipts,spent),gap:Math.max(0,-balance),requiredCards:Math.max(0,round(spent-beforeCards))};
+    };
+    return {A:scenario(A),B:scenario(B),received,scheduled,fee,unit,fx,inTransit};
+  }
+
   // 已排期的盒数优先占用本轮预算。实际入库后按关联编号抵减预估。
   function pendingPlans(db){
     return (db.purchasePlans||[]).map(x=>{
@@ -288,6 +319,6 @@ const Finance = (() => {
     }
     return db;
   }
-  return {pendingPlans,mergeChanges,project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
+  return {comparisonDefaults,compareRecovery,pendingPlans,mergeChanges,project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
 })();
 if(typeof module!=='undefined') module.exports=Finance;
