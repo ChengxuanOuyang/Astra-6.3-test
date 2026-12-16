@@ -127,11 +127,12 @@ const downloadButton=()=>btn('export','导出 CSV','download','plain');
 const options=(vs,v)=>vs.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('');
 function inventory(p,b,a){
  return `<div class="deck">${card('本轮入库',a.data.at(-1).qty+' 盒','期初 '+b.old.qty+' · 新入库 '+b.posted+' · 待购 '+b.need+' 盒','box')+card('台账可售库存',a.available+' 盒','本轮占用 '+(a.data.at(-1).qty-a.available)+' 盒','orders','accent')+card('本轮加权单价',money(a.data.at(-1).qty?a.unit:null),a.old.missing?'请补期初总货值':'实付及分摊费用','coin')+card('未结转货值',money(a.goodsCost==null?null:a.goodsCost-a.cogs),'含履约中库存','wallet')}</div>
+ ${supplyNote(a,b,true)}
  ${batchLog(a)}
  ${a.old.qty?`<section class="panel">${title('期初库存',chip('已含在历史采购中'))}
  ${table(['来源','期初数量','合计采购成本','凭证','操作'],a.old.rows.map(x=>[esc(x.name),x.qty+' 盒',x.cost==null?'待补小票':currency(x.cost,x.currency),receipt('journal',x),edit('journal',x)]))}
  <p class="fine">首轮期初盒数已纳入库存。编辑时填整笔的合计成本，售出后系统扣减可售量。仅将另购的 ${b.need} 盒按实际发生分次登记为新采购。</p></section>`:''}
- <section class="panel">${title('新增采购与凭证',downloadButton())}${table(['入库日期','供应方','盒封','数量','采购单价','实付汇率','附加费','采购成本','操作'],sorted(db.buys).map(x=>[dt(x.date),esc(x.channel),esc(x.seal),x.qty,'£'+fmt(x.gbp),x.fx,money(x.extra),money(F.landed(x)),actions('buys',x)]),'请按真实小票登记入库，预算中的盒数不会自动入账。')}</section>
+ <section class="panel">${title('新增采购与凭证',downloadButton())}${table(['入库日期','供应方','盒封','数量','采购单价','实付汇率','附加费','采购成本','操作'],sorted(db.buys).map(x=>[dt(x.date),esc(x.channel),esc(x.seal),x.qty,'£'+fmt(x.gbp),x.fx+(x.fxEstimated?'（参考）':''),money(x.extra),money(F.landed(x)),actions('buys',x)]),'请按真实小票登记入库，预算中的盒数不会自动入账。')}</section>
  ${brief(a,p,b)}<section class="panel">${title('定价与盈亏试算',btn('plan','调整预算','adjust','plain'))}
  <div class="slider"><span>成交单价</span><input aria-label="模拟成交单价" id="priceTest" type="range" min="0" max="${Math.max(4000,p.list*1.6,p.price*1.6)}" step="1" value="${p.price}"><b id="trial">${money(p.price)}</b></div>
  <div id="trialTable">${sensitivity(p,p.price)}</div><p class="fine">拖动只改变试算。按预算数量、采购单价和费率比较，不会改写历史订单。</p></section>`
@@ -156,6 +157,7 @@ function orders(p,b,a){
  const prior=records().filter(x=>x.type==='整盒成交');
  return `<div class="switchline"><h2>${ic('box')}整盒订单 · 当前可售 ${a.available} 盒</h2>${btn('nav1','查看库存','arrow','plain')}</div><div class="deck">${['待付款','待发货','运输中','待结款'].map((s,i)=>card(s,db.orders.filter(x=>F.stage(x)===s).length+' 笔',['未付也占用库存','请核对物流单号','已发出未签收','到货待平台结算'][i],['orders','box','trend','wallet'][i])).join('')}</div>
  <section class="panel">${title('订单台账',downloadButton())}<div class="filters"><input type="search" id="search" aria-label="搜索订单" placeholder="订单号、买家、物流单号、平台" value="${esc(q)}"><select id="stage" aria-label="履约状态"><option value="">全部状态</option>${options(['待付款','待发货','运输中','待结款','待对账','待评价','已完成','取消','售后中','已退回'],filter)}</select></div><div id="rows">${orderTable(filtered())}</div></section>
+ ${records().some(x=>x.type==='单卡'&&x.deliveryState)?`<section class="panel">${title('单卡发货与结款',btn('nav6','单卡盈亏','arrow','plain'))}${journalTable(records().filter(x=>x.type==='单卡'&&x.deliveryState))}</section>`:''}
  ${prior.length?`<section class="panel">${title('历史整盒销售',chip('单列原币记录'))}${journalTable(prior)}<p class="fine">历史销售已计入项目总账，无需再建订单。售出期初库存请使用上方订单台账。</p></section>`:''}${brief(a,p,b)}`
 }
 function dateFilters(){
@@ -213,11 +215,12 @@ function drawer(name,body,sub='CAMELOT   /   LF-01'){
 }
 function closePanel(force=false){if(!force&&dirty&&!confirm('放弃尚未保存的修改？'))return;panel.close();dirty=false}
 panel.oncancel=e=>{e.preventDefault();closePanel()};
-const platforms=['闲鱼','小红书','卡淘','eBay','线下卡店','微信','其他'];
-function form(k,id){
+const platforms=['Vinted','闲鱼','小红书','卡淘','eBay','线下卡店','微信','其他'];
+function form(k,id,schedule){
   const p=db.plan,original=id?db[k].find(x=>x.id===id):null;
   let r=original||({plan:p,orders:{date:now(),qty:1,channel:'闲鱼',price:p.price,fee:F.round(p.price*p.rate/100),refund:0,delivery:p.ship+p.pack,issue:'正常',source:'自然'},
     buys:{date:today(),qty:1,gbp:p.gbp,fx:p.fx,extra:0},costs:{date:today(),channel:'闲鱼'},quotes:{date:today()}})[k];
+  if(schedule)r={...r,qty:schedule.remaining,gbp:null,date:schedule.date,note:schedule.name+' · 整盒代购'};
   editing={k,id,r};
   function field(key,label,type='number',extra='',optional=false){
     const attrs=`name="${key}" ${optional?'':'required'} ${extra}`,v=esc(r[key]??'');
@@ -230,7 +233,7 @@ function form(k,id){
   if(k==='plan')parts=group('01  /  代购计划')+field('qty','目标总盒数（含期初）')+price()+field('fixed','批次杂费（¥）')+group('02  /  试挂与成交')+field('list','试挂单价（¥）')+field('price','预算成交单价（¥）')+group('03  /  销售费用')+field('rate','平台费率（%）')+field('ship','运费 / 盒（¥）')+field('pack','包材 / 盒（¥）')+field('loss','售后准备 / 盒（¥）')+
     group('04  /  后续轮次假设')+field('cycleDays','每轮天数（可选）','number','',true)+field('singleFlow','每轮单卡净贡献（¥）','number','',true)+
     '<p class="full fine">本批先用期初及已购库存。下轮起按目标盒数全部重新采购。单卡净贡献填预计净到账减另付收卡款及费用，亏损填负数，留空按 0。天数不填时仅显示轮数。</p>';
-  if(k==='buys')parts=date()+txt('channel','商店 / 供应方')+quantity()+field('seal','盒封状态',['待核实','原封','未封盒','店拆盒封'])+price()+field('extra','整笔附加成本（¥）')+txt('ref','采购小票号',true);
+  if(k==='buys')parts=(schedule?'<p class="full fine">仅在实际购买后入库。请按小票填写实际数量、单价、日期和汇率。</p>':'')+date()+txt('channel','商店 / 供应方')+quantity()+field('seal','盒封状态',['待核实','原封','未封盒','店拆盒封'])+price()+field('extra','整笔附加成本（¥）')+txt('ref','采购小票号',true);
   if(k==='costs')parts=date()+platform()+field('kind','支出类别',['广告','售后损失','仓储','平台服务','其他'])+field('amount','实付金额（¥）')+`<p class="full fine">订单已扣的平台费、运费及采购附加成本请勿重复登记。广告费用请与订单平台名称保持一致。</p>`;
   if(k==='quotes')parts=date()+platform()+field('kind','价格类型',['已售','挂牌','首发','缺货','聚合'])+field('seal','盒封',['标称原封','确认原封','未封盒','店拆盒封','未核实'])+field('currency','币种',['CNY','GBP','USD'])+field('price','每盒价格')+field('url','证据链接','url');
   if(k==='orders')parts=group('01  /  订单信息')+platform()+txt('number','平台订单号')+txt('buyer','买家代号（用于去重）')+field('source','获客来源',['自然','广告','转介绍'])+quantity()+field('price','实际成交单价（¥）')+field('date','下单时间','datetime-local')+field('issue','订单状态',['正常','售后中','取消','已退回'])+
@@ -265,6 +268,11 @@ function form(k,id){
       }
       else{
         data.id=id||crypto.randomUUID();
+        if(k==='buys'){
+          if(data.date>today()&&schedule)throw Error('计划尚未到期，请填实际已付款的采购日期。');
+          if(schedule||original?.planId)data.planId=schedule?.id||original.planId;
+          if(original?.fxEstimated&&original.fx===data.fx)data.fxEstimated=true;
+        }
         if(r.file&&!form.elements.remove?.checked)data.file=r.file;
         const file=form.elements.receipt?.files[0];
         if(file){
@@ -353,6 +361,17 @@ async function click(a){
  switch(op){
  case 'close':return closePanel();
  case 'edit':return k==='journal'?journalForm(id):form(k,id);
+ case 'receivePlan':{
+   const schedule=F.pendingPlans(db).find(r=>r.id===k);
+   if(schedule)return form('buys',null,schedule);
+   break
+ }
+ case 'dropPlan':{
+   if(confirm('移除这项待购计划？已入库的采购记录将保留。')){
+     await commit({...db,purchasePlans:db.purchasePlans.filter(r=>r.id!==k)},'移除采购计划');layout()
+   }
+   break
+ }
  case 'newCard':return journalForm();
  case 'newBox':return journalForm(null,true);
  case 'journalCSV':return exportJournal();
@@ -472,6 +491,12 @@ async function init(){
       }
     }else if(globalThis.personalSeed){const seed=F.validate(globalThis.personalSeed);await commit(seed,'初始化私人原币账本')}
   }catch{readOnly=true;if(globalThis.personalSeed)db=F.validate(globalThis.personalSeed)}
+  if(globalThis.personalSeed&&globalThis.ledgerDelta&&!readOnly){
+    try{
+      const merged=F.mergeChanges(db,globalThis.ledgerDelta);
+      if(merged!==db)await commit(merged,globalThis.ledgerDelta.label);
+    }catch(e){notify('增量未写入，原账本已保留。'+e.message)}
+  }
   live=!!(db.buys.length||db.costs.length);layout();atmosphere();
   setTimeout(()=>$('#intro')?.remove(),reduced||args.has('quick')?0:1750);
 }

@@ -71,3 +71,23 @@ test('结转后调整参考汇率不重估已结转的期初成本',()=>{
  next.plan.fx=12;const a=F.report(F.validate(next));
  assert.equal(a.profit,old.profit);assert.equal(a.cogs,a.goodsCost);
 });
+test('合单按张计量，到账增量只结一次，保留原有预算及履约状态',()=>{
+ const d=fresh(),card=d.journal[4];
+ Object.assign(card,{qty:2,deliveryState:'待发货'});
+ const delta={key:'test-paid',settlements:[{id:card.id,currency:'GBP',net:58}]};
+ const next=F.mergeChanges(d,delta),summary=F.cards(next.journal)[0];
+ assert.equal(summary.sold,2);assert.equal(summary.net,78);assert.equal(summary.profit,null);
+ assert.equal(next.plan.price,650);assert.equal(next.journal[4].deliveryState,'待发货');
+ assert.equal(F.project(next).inflow,1380);assert.equal(F.project(next).pendingGross,0);
+ assert.equal(F.mergeChanges(next,delta),next);
+ assert.equal(F.mergeChanges(next,{key:'test-repeat',settlements:[{id:card.id,currency:'GBP',net:55}]}).journal[4].net,58);
+});
+test('待购计划在按小票入库时分次核销，保留无关采购',()=>{
+ const d=fresh();
+ const next=F.mergeChanges(d,{key:'test-plan',purchasePlans:[{id:'plan1',name:'样品',date:'2026-10-01',qty:2}]});
+ assert.equal(F.project(next).spent,F.project(d).spent);assert.equal(F.report(next).available,2);
+ next.buys.push(buy(1));assert.equal(F.pendingPlans(next)[0].remaining,2);
+ next.buys.push({...buy(1),id:'plan-part',planId:'plan1'});assert.equal(F.pendingPlans(next)[0].remaining,1);
+ next.buys.push({...buy(1),id:'plan-rest',planId:'plan1'});assert.deepEqual(F.pendingPlans(next),[]);
+ assert.equal(F.report(F.validate(next)).available,5);
+});

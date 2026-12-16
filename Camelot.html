@@ -240,8 +240,9 @@ const Finance = (() => {
       const items=rows.filter(x=>['单卡','单卡汇总'].includes(x.type)),closed=items.filter(x=>cardProfit(x)!==null);
       const profit=closed.length?sum(closed,cardProfit):null,cogs=closed.length?sum(closed,x=>x.cost):null;
       const sold=items.filter(x=>['已成交','已结算'].includes(x.stage));
-      return {c,held:items.filter(x=>x.type==='单卡'&&x.stage==='持有中').length,
-        sold:sold.filter(x=>x.type==='单卡').length,net:sum(items.filter(x=>x.stage==='已结算'),x=>x.net),
+      return {c,held:sum(items.filter(x=>x.type==='单卡'&&x.stage==='持有中'),x=>x.qty||1),
+        sold:sum(sold.filter(x=>x.type==='单卡'),x=>x.qty||1),net:sum(items.filter(x=>x.stage==='已结算'),x=>x.net),
+        priced:sum(sold.filter(x=>x.price!=null),x=>x.price),unpriced:sold.filter(x=>x.price==null).length,
         gross:sold.length&&sold.every(x=>x.price!==null)?sum(sold,x=>x.price):null,cogs,profit,roi:div(profit,cogs),
         pool:sum(rows.filter(x=>x.type==='卡盒采购'),x=>x.cost),allocated:sum(items.filter(x=>x.basis==='拆盒分摊'),x=>x.cost||0),
         pending:items.filter(x=>x.stage!=='持有中'&&cardProfit(x)===null).length};
@@ -256,6 +257,7 @@ const Finance = (() => {
     const paid=list=>list.filter(x=>x.stage==='已结算');
     const pending=single.filter(x=>x.stage==='已成交');
     const history=amount(base,'cost'),historicGBP=sum(base.filter(x=>x.currency==='GBP'),x=>x.cost);
+    const openedGBP=sum(base.filter(x=>x.currency==='GBP'&&x.basis==='自拆'),x=>x.cost);
     const boughtGBP=sum(db.buys,x=>x.qty*x.gbp);
     const stockGBP=round(historicGBP+boughtGBP);
     const stockCNY=sum(base.filter(x=>x.currency==='CNY'),x=>x.cost);
@@ -281,11 +283,36 @@ const Finance = (() => {
     const full=budget(p),repeat=round(full.profit+(p.singleFlow??0));
     const cycles=after>=0?0:repeat>0?Math.ceil(round(-after*100)/round(repeat*100)):null;
     const days=cycles!==null&&p.cycleDays?cycles*p.cycleDays:null;
-    return {a,b,occupied,history,historicGBP,stockGBP,stockCNY,boxIn,singleIn,boxOut,singleBuy,singleOut,
+    return {a,b,occupied,history,historicGBP,openedGBP,boughtGBP,stockGBP,stockCNY,boxIn,singleIn,boxOut,singleBuy,singleOut,
       inflow,spent,balance,gap,recovery,pendingGross,unresolved,unchecked,free,inFlight,fixedLeft,
       additional,after,full,repeat,cycles,days};
   }
 
+  // 计划只安排目标内的采购日程，实物和现金只能由真实采购产生。
+  function pendingPlans(db){
+    return (db.purchasePlans||[]).map(x=>{
+      const posted=sum(db.buys.filter(b=>b.planId===x.id),b=>b.qty);
+      return {...x,remaining:Math.max(0,x.qty-posted)};
+    }).filter(x=>x.remaining>0);
+  }
+  // 离线更新合并指定的增量记录。保留用户自己的预算、已改凭证和手工删除。
+  function mergeChanges(db,change){
+    if(!change||db.appliedChanges?.includes(change.key))return db;
+    const next={...db,appliedChanges:[...(db.appliedChanges||[]),change.key]};
+    for(const k of ['journal','buys','purchasePlans']){
+      const prior=db[k]||[];
+      next[k]=[...(change[k]||[]).filter(x=>!prior.some(r=>r.id===x.id)).map(x=>
+        k==='buys'&&x.fx==null?{...x,fx:db.plan.fx}:x),...prior];
+    }
+    for(const paid of change.settlements||[]){
+      const i=next.journal.findIndex(r=>r.id===paid.id&&r.type==='单卡'&&r.currency===paid.currency);
+      const old=next.journal[i];
+      if(old?.stage==='已成交'&&old.net==null){
+        next.journal[i]={...old,stage:'已结算',net:paid.net,note:paid.note??old.note};
+      }
+    }
+    return validate(next);
+  }
   function validate(db) {
     const assert=(ok,msg)=>{if(!ok) throw Error(msg||'账本格式不正确')};
     const num=(v,min=0,max=1e8)=>assert(Number.isFinite(v)&&v>=min&&v<=max,'金额、数量或费率超出范围');
@@ -327,15 +354,26 @@ const Finance = (() => {
         }
       }
     }
+    if(db.appliedChanges!=null)assert(Array.isArray(db.appliedChanges)&&db.appliedChanges.every(x=>typeof x==='string'));
+    if(db.purchasePlans!=null){
+      assert(Array.isArray(db.purchasePlans));
+      for(const x of db.purchasePlans){
+        date(x.date);qty(x.qty);string(x.name);
+        assert(typeof x.id==='string'&&/^[a-zA-Z0-9_-]+$/.test(x.id)&&!ids.has(x.id),'采购计划编号错误');
+        ids.add(x.id);
+      }
+    }
     if(db.highLimit!=null)num(db.highLimit,.01,1e9);
     db.journal??=[];assert(Array.isArray(db.journal));
     for(const r of db.journal){
       for(const key of ['name','channel','id','basis'])string(r[key]);
       assert(/^[a-zA-Z0-9_-]+$/.test(r.id)&&!ids.has(r.id));ids.add(r.id);
       assert(['单卡','单卡汇总','卡盒采购','整盒成交','整盒存量'].includes(r.type)&&['GBP','CNY'].includes(r.currency));
-      assert(['待补录','持有中','已成交','已结算','已转明细'].includes(r.stage));
+      assert(['待补录','持有中','已成交','已结算','已转明细','已入账'].includes(r.stage));
       for(const k of ['price','cost','net','extra'])if(r[k]!==null)num(r[k]);
-      if(r.type==='整盒存量')qty(r.qty);
+      if(r.type==='整盒存量'||(r.type==='单卡'&&r.qty!=null))qty(r.qty);
+      if(r.deliveryState!=null)assert(['','待发货','已发货','已签收'].includes(r.deliveryState),'单卡物流状态错误');
+      if(r.stage==='已入账')assert(r.type==='卡盒采购','已入账仅用于卡盒采购');
       if(r.type==='卡盒采购')assert(r.cost!==null,'请填入卡盒采购成本');
       if(['卡盒采购','整盒存量'].includes(r.type))assert(!['已成交','已结算'].includes(r.stage),'期初存量请保留原始数量，售出时在订单履约中登记。');
       if(r.stage==='已结算')assert(r.net!==null,'已结算需填写净到账，可暂缺原成交价');
@@ -366,7 +404,7 @@ const Finance = (() => {
     }
     return db;
   }
-  return {project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
+  return {pendingPlans,mergeChanges,project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
 })();
 if(typeof module!=='undefined') module.exports=Finance;
 </script><script>'use strict';
@@ -417,9 +455,9 @@ function records(){return (db.journal||[]).filter(r=>r.stage!=='已转明细')}
 function singles(){
  const all=db.journal||[],rows=records(),stats=F.cards(rows);
  return `<section class="panel">${title('单卡盈亏',btn('newCard','收卡 / 出卡','add','primary'))}
- <p>按币种独立核算。每张卡登记一行，卖出时编辑原记录。历史汇总与逐张明细分开，避免重复统计。</p>
- ${table(['币种','持有张数','已售张数¹','单卡成交额','净到账','已核销成本','已核销利润','成本回报率','待核记录'],stats.map(x=>[x.c,x.held,x.sold,currency(x.gross,x.c),currency(x.net,x.c),currency(x.cogs,x.c),currency(x.profit,x.c),ratio(x.roi),x.pending]))}
- <p class="fine">¹ 已售张数仅统计逐张记录。金额含未转明细的单卡汇总。利润只统计已结算且已填成本、净到账和额外费用的记录，缺数时显示 —。</p></section>
+ <p>按币种独立核算。合单按整笔总额登记，填写张数和卡名，卖出时编辑原记录。历史汇总与逐张明细分开，避免重复统计。</p>
+ ${table(['币种','持有张数','已售张数¹','已知成交额','净到账','已核销成本','已核销利润','成本回报率','待核记录'],stats.map(x=>[x.c,x.held,x.sold,x.gross!==null?currency(x.gross,x.c):x.unpriced&&x.priced?currency(x.priced,x.c)+'<small>另有 '+x.unpriced+' 笔价格待补</small>':'—',currency(x.net,x.c),currency(x.cogs,x.c),currency(x.profit,x.c),ratio(x.roi),x.pending]))}
+ <p class="fine">¹ 已售张数含已知数量的合单，不推算历史汇总张数。已知成交额含未结款交易，每笔合单只计一次。利润只统计已结算且已填成本、净到账和额外费用的记录，缺数时显示 —。</p></section>
  <section class="panel">${title('收卡与出卡明细',btn('journalCSV','导出原币账','download','plain'))}
  <div class="filters">${btn('onlyHigh',highOnly?'显示全部':'仅看大额','','compact')}${btn('limit','大额门槛 '+money(highLimit(),0),'adjust','plain')}</div>
  ${journalTable(all.filter(x=>(x.type==='单卡'||x.type==='单卡汇总')&&(!highOnly||highCard(x))))}
@@ -434,7 +472,7 @@ function singles(){
 function journalTable(rows){
  return table(['项目 / 平台','收购或成交日期','状态','成本','成交总额','净到账','利润','操作'],rows.map(x=>{
  const m=n=>currency(n,x.currency);
- return [`<div class="cardtitle">${badges(x)} <b>${esc(x.name)}${x.type==='整盒存量'?' · 期初 × '+x.qty:''}</b><small>${esc(x.channel)} · ${esc(x.type)}</small></div>`,dt(x.soldDate||x.date),chip(x.stage,x.stage==='已结算'?'good':'warn'),m(x.cost),m(x.price),m(x.net),m(F.cardProfit(x)),actions('journal',x)]
+ return [`<div class="cardtitle">${badges(x)} <b>${esc(x.name)}${x.type==='整盒存量'?' · 期初 × '+x.qty:x.type==='单卡'&&x.qty>1?' · '+x.qty+' 张合单':''}</b><small>${esc(x.channel)} · ${esc(x.type)}</small></div>`,dt(x.soldDate||x.date),chip(x.stage,['已结算','已入账'].includes(x.stage)?'good':'warn')+(x.deliveryState?'<small>'+esc(x.deliveryState)+'</small>':''),m(x.cost),m(x.price),m(x.net),m(F.cardProfit(x)),actions('journal',x)]
  }),'暂无记录。选择“收卡 / 出卡”登记第一张。')
 }
 function journalForm(id,box=false){
@@ -443,11 +481,11 @@ function journalForm(id,box=false){
  const inp=(k,s,t='text',req=false)=>`<label>${s}${Array.isArray(t)?`<select name="${k}">${options(t,r[k])}</select>`:`<input name="${k}" type="${t}" value="${esc(r[k])}" ${req?'required':''} ${t==='number'?'step="0.01" min="0"':'maxlength="240"'}>`}</label>`;
  const num=(k,s)=>inp(k,s,'number');
  drawer(id?'编辑原币记录':'新增原币记录',`<form id="entry"><div class="formgrid">
- ${inp('type','记录类型',['单卡','单卡汇总','卡盒采购','整盒成交','整盒存量'])+inp('stage','进度',['待补录','持有中','已成交','已结算','已转明细'])+
- inp('name','卡名 / 编号 / 批次','text',true)+inp('channel','平台 / 供应方','text',true)+inp('currency','统一币种',['GBP','CNY'])+inp('basis','成本来源',['收卡','拆盒分摊','卡盒采购','待确认'])+
- inp('date','买入日期','date')+inp('soldDate','成交日期','date')+num('cost','成本总额（整条记录合计）')+num('price','成交总额')+num('net','平台净到账')+num('extra','另付费用（无填 0）')+num('qty','期初盒数（整盒存量必填）')+inp('note','备注 / 对应盒号')}
+ ${inp('type','记录类型',['单卡','单卡汇总','卡盒采购','整盒成交','整盒存量'])+inp('stage','进度',['待补录','持有中','已成交','已结算','已转明细','已入账'])+
+ inp('name','卡名 / 编号 / 批次','text',true)+inp('channel','平台 / 供应方','text',true)+inp('currency','统一币种',['GBP','CNY'])+inp('basis','成本来源',['收卡','拆盒分摊','卡盒采购','自拆','待确认'])+
+ inp('date','买入日期','date')+inp('soldDate','成交日期','date')+num('cost','成本总额（整条记录合计）')+num('price','成交总额')+num('net','平台净到账')+num('extra','另付费用（无填 0）')+num('qty','数量（单卡填张数，整盒填盒数）')+inp('deliveryState','单卡物流',['','待发货','已发货','已签收'])+inp('note','备注 / 对应盒号')}
  <label class="full">原始凭证（图片或 PDF，8 MB 以内）<input name="receipt" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label>${r.file?'<label class="full"><input type="checkbox" name="remove"> 移除原凭证</label>':''}
- </div><p class="fine">整盒存量按期初数量和合计成本录入，采购款已包含在历史卡盒采购中。历史整盒成交仅补录期初之前的销售。未确认的成本留空。单卡收购后选“持有中”，出手后补成交额，收到钱再改“已结算”。</p>
+ </div><p class="fine">合单金额按整单填写，不再乘张数。整盒存量按期初数量和合计成本录入，采购款已包含在历史卡盒采购中。历史整盒成交仅补录期初之前的销售。未确认的成本留空。单卡收购后选“持有中”，出手后补成交额，收到钱再改“已结算”。</p>
  <div class="summary" id="calc"></div><p role="alert" class="error"></p><div class="bottom">${id?btn('delete','删除记录','','danger'):btn('close','取消')}<button class="primary" type="submit">保存原币记录</button></div></form>`);
  const form=$('#entry');
  const update=()=>{const x=readForm(form);$('#calc').textContent='本笔结算利润　'+currency(F.cardProfit(x),x.currency)};
@@ -464,7 +502,7 @@ function journalForm(id,box=false){
  }
 }
 function exportJournal(){
- const arr=[['项目','平台','类型','币种','状态','来源','买入日期','成交日期','成本','成交','到账','其他费用','已核销利润','标签','盒数','备注'],...(db.journal||[]).map(x=>[x.name,x.channel,x.type,x.currency,x.stage,x.basis,x.date,x.soldDate,x.cost,x.price,x.net,x.extra,F.cardProfit(x),[highCard(x)?'大额':'',rareCard(x)?'1/1':''].filter(Boolean).join(' '),x.qty,x.note])];
+ const arr=[['项目','平台','类型','币种','状态','来源','买入日期','成交日期','成本','成交','到账','其他费用','已核销利润','标签','数量','单卡物流','备注'],...(db.journal||[]).map(x=>[x.name,x.channel,x.type,x.currency,x.stage,x.basis,x.date,x.soldDate,x.cost,x.price,x.net,x.extra,F.cardProfit(x),[highCard(x)?'大额':'',rareCard(x)?'1/1':''].filter(Boolean).join(' '),x.qty,x.deliveryState,x.note])];
  download('原币与单卡-'+today()+'.csv','\ufeff'+arr.map(r=>r.map(v=>'"'+(typeof v==='string'&&/^\s*[=+@-]/.test(v)?"'":'')+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n'),'text/csv')
 }
 </script><script>'use strict';
@@ -474,7 +512,7 @@ const gapLabel=n=>n<0?'尚差 '+money(-n):'结余 '+money(n);
 function cashSummary(v){
  const {a,b}=v;
  return [['项目累计 · 不受下方日期筛选影响','人民币折算'],['参考汇率',db.plan.fx],
- ['历史采购（含期初库存）',v.history],['整盒代购 · 净到账',v.boxIn],['整盒 · 逐笔采购及另付费用',v.boxOut],
+ ['历史与自拆采购（含期初库存）',v.history],['整盒代购 · 净到账',v.boxIn],['整盒 · 逐笔采购及另付费用',v.boxOut],
  ['单卡买卖 · 净到账',v.singleIn],['单卡 · 外购及另付费用',v.singleOut],
  ['累计已付',v.spent],['累计净到账',v.inflow],['累计现金结余',v.balance],['现金回收率',ratio(v.recovery)],
  ['待核单卡成交额（未计入）',v.pendingGross],['首轮期初盒数',a.old.qty],['可售盒数',a.available],
@@ -484,7 +522,7 @@ function historic(){
  const rows=records();
  if(!rows.length&&!db.buys.length&&!db.costs.length)return '';
  const v=F.project(db),{a,b}=v;
- const important=rows.filter(highCard).map(r=>`<div class="priority">${badges(r)}<b>${esc(r.name)}</b><span>${currency(r.price??r.net,r.currency)} · ${r.stage==='已结算'?'已结算':r.stage==='已成交'?'待核到账':esc(r.stage)}</span>${edit('journal',r)}</div>`).join('');
+ const important=rows.filter(r=>highCard(r)||r.deliveryState==='待发货').map(r=>`<div class="priority">${badges(r)}${r.deliveryState?chip(r.channel+' · '+r.deliveryState,'warn'):''}<b>${r.deliveryState&&r.qty>1?'单卡合单 · '+r.qty+' 张':esc(r.name)}</b><span>${currency(r.price??r.net,r.currency)} · ${r.stage==='已结算'?'已结算':r.stage==='已成交'?'待核到账':esc(r.stage)}</span>${edit('journal',r)}</div>`).join('');
  const item=(k,amt,n)=>`<div><small>${k}</small><strong>${amt}</strong><small>${n}</small></div>`;
  const track=(k,t,n,list,action)=>{
    const sources=[...new Set([...list.filter(r=>r.stage==='已结算'),...(t===1?a.groups.flatMap(g=>g.orders.filter(r=>r.settled)):[])].map(r=>esc(r.channel)))].join(' / ');
@@ -494,7 +532,7 @@ function historic(){
  const pct=Math.min(100,(v.recovery??0)*100);
  return `<section class="panel historic">${title('项目总账 · 累计回本',btn('nav6','查看原币记录','arrow','plain'))}
  <div class="capital">
- ${item('累计卡盒采购 · 已投入',funded(v),'历史 '+pounds(v.historicGBP)+(v.stockCNY?' + '+money(v.stockCNY):'')+' · 新购 '+pounds(v.stockGBP-v.historicGBP))}
+ ${item('累计卡盒采购 · 已投入',funded(v),'历史 '+pounds(F.round(v.historicGBP-v.openedGBP))+(v.stockCNY?' + '+money(v.stockCNY):'')+(v.openedGBP?' · 自拆 '+pounds(v.openedGBP):'')+' · 代购 '+pounds(v.boughtGBP))}
  ${item('累计现金支出',money(v.spent),'含外购单卡与已填费用')}
  ${item('两项业务净到账',money(v.inflow),'仅计已收款 · 扣费后')}
  ${item(v.balance<0?'尚未收回':'累计现金结余',money(Math.abs(v.balance)),'现金回收率 '+ratio(v.recovery))}
@@ -503,7 +541,7 @@ function historic(){
  <div class="streams">${track('整盒代购',1,v.boxIn,rows.filter(r=>r.type==='整盒成交'),'nav2')}${track('单卡买卖',2,v.singleIn,rows.filter(r=>r.type==='单卡'||r.type==='单卡汇总'),'nav6')}</div>
  ${page===0?important:''}
  <details class="math" ${page===4?'open':''}><summary>查看收支明细 · 参考汇率 ${db.plan.fx}${v.unchecked?' · '+v.unchecked+' 笔另付费用待补':''}${v.unresolved?' · '+v.unresolved+' 笔成本待核':''}</summary>
- <div class="streams">${lines([['历史卡盒采购',v.history],['新增整盒及另付支出',v.boxOut],['收卡及单卡另付支出',v.singleOut]])}${lines([['整盒净到账',v.boxIn],['单卡净到账',v.singleIn],['待核单卡成交额 · 未计入',v.pendingGross]])}</div>
+ <div class="streams">${lines([['历史与自拆采购',v.history],['新增整盒及另付支出',v.boxOut],['收卡及单卡另付支出',v.singleOut]])}${lines([['整盒净到账',v.boxIn],['单卡净到账',v.singleIn],['待核单卡成交额 · 未计入',v.pendingGross]])}</div>
  <p class="fine">净到账减去已记录的全部现金支出，得到累计现金结余。库存和自留卡仍占用资金，现金缺口不能直接当作亏损。历史英镑按参考汇率折算，逐笔采购按实付汇率。拆盒分摊只影响单卡利润。</p></details></section>`;
 }
 function runway(v){
@@ -521,7 +559,7 @@ function runway(v){
  ${step('03　'+sale,money(Math.abs(after)),'预计新增净现金 '+money(v.additional))}
  ${step('04　之后还需几轮',or,watch)}
  </div>
- ${explain}<details class="math"><summary>核对推演假设 · 此后每轮全新采购 ${p.qty} 盒，单卡另贡献 ${money(p.singleFlow??0)}</summary>
+ ${supplyNote(v.a,b)}${explain}<details class="math"><summary>核对推演假设 · 此后每轮全新采购 ${p.qty} 盒，单卡另贡献 ${money(p.singleFlow??0)}</summary>
  <div class="streams">${lines([['目前现金结余',v.balance],['减 · 尚需采购',b.add],['加 · 未被占用的 '+v.free+' 盒预计净回款',F.round(v.free*b.net)],['加 · 在途订单预计净回款',v.inFlight],['减 · 剩余杂费预算',v.fixedLeft],['计划结清后现金结余',after]])}
  ${lines([['后续每轮全新采购',full.purchase],['后续每轮整盒利润',full.profit],['后续每轮单卡净贡献',p.singleFlow??0],['每轮可用于回本',v.repeat],['单卡待核成交 · 未计入',v.pendingGross]])}</div>
  <p class="fine">暂按未售货品全部按预算价卖出并结款。未结订单按应收扣除未付运包与售后准备，售后中不预估收入。已记期间费用冲减本期杂费预算。下一轮重新进货，同样的价格与费用可能变化。轮数向上取整，时长从本批结清后开始计算。${v.pendingGross?' 若待核单卡均按成交额净收且没有重叠，计划结清后'+gapLabel(after+v.pendingGross)+'。':''}</p></details></section>`;
@@ -551,14 +589,29 @@ function openedCost(){
  if(!base.length)return '';
  const value=rs=>F.sum(rs,r=>(r.cost||0)*(r.currency==='GBP'?fx:1));
  const sealed=rows.filter(r=>r.type==='整盒存量'),sold=rows.filter(r=>r.type==='整盒成交');
+ const gbp=rs=>F.sum(rs,r=>(r.cost||0)/(r.currency==='GBP'?1:fx));
+ const estimated=F.sum(sealed.filter(r=>r.cost==null),r=>r.qty)*db.plan.gbp;
+ const residual=F.round(gbp(base)-gbp(sealed)-gbp(sold)-estimated);
+ const logged=base.filter(x=>x.basis==='自拆');
  const gross=value(base),unverified=[...sealed,...sold].some(r=>r.cost===null);
  const pool=F.round(gross-value(sealed)-value(sold));
  const openCards=rows.filter(r=>r.basis==='拆盒分摊'&&['单卡汇总','单卡'].includes(r.type));
  const receipts=F.sum(openCards.filter(r=>r.stage==='已结算'),r=>(r.net||0)*(r.currency==='GBP'?fx:1));
  const unvalued=rs=>rs.some(r=>r.cost===null);
- return `<details class="math"><summary>历史自拆成本 · ${unverified?'待补整盒进价':pool<0?'请核对成本':money(pool)}　｜　自拆卡净到账 ${money(receipts)}</summary>
+ return `${logged.length?`<p class="bridge">已单列自拆采购 <b>${pounds(gbp(logged))}</b>　｜　按剩余成本归自拆${unverified?'暂估':''} <b>${pounds(residual)}</b><br>期初未定价库存按每盒 ${pounds(db.plan.gbp)} 试算。历史已售盒进价未填时，其成本暂留在余额中，补齐后自动扣除。</p>`:''}<details class="math"><summary>历史自拆成本 · ${unverified?'待补整盒进价':pool<0?'请核对成本':money(pool)}　｜　自拆卡净到账 ${money(receipts)}</summary>
  ${lines([['历史卡盒总采购',gross],['减 · 期初未拆盒成本',unvalued(sealed)?null:value(sealed)],['减 · 历史已售整盒成本',unvalued(sold)?null:value(sold)],['剩余自拆成本估算',unverified||pool<0?null:pool]])}
  <p class="fine">假定其余历史卡盒均已自拆。请在下方补齐两类整盒的实际购入总额，未核实金额留空。外购单卡单独核算。此处只拆分已付款项，不会增加累计支出。</p></details>`;
+}
+function supplyNote(a,b,detail=false){
+ const plans=F.pendingPlans(db),opened=records().filter(x=>x.type==='卡盒采购'&&x.basis==='自拆');
+ if(!plans.length&&(!detail||!opened.length))return '';
+ const planned=F.sum(plans,x=>x.remaining);
+ const body=plans.length?`<p class="bridge">代购待购计划　${plans.map(x=>dt(x.date)+' · '+esc(x.name)+' × '+x.remaining+' 盒').join('，')}　｜　预计到货后可售 <b>${a.available+planned} 盒</b>，距 ${b.qty} 盒目标还差 ${Math.max(0,b.need-planned)} 盒。尚未计入支出。 ${detail?'':btn('nav1','采购库存','arrow','link')}</p>`:'';
+ if(!detail)return body;
+ return `<section class="panel">${title('代购计划与自拆记录')}${body}
+ ${plans.map(x=>`<div class="toolbar">${btn('receivePlan:'+x.id,dt(x.date)+' · 按小票入库','add','primary')}${btn('dropPlan:'+x.id,'取消计划','','plain')}</div>`).join('')}
+ ${opened.length?journalTable(opened):''}
+ <p class="fine">自拆采购已包含在项目总投入内，单卡后续分摊不再扣现金。待购物品实际买到后按小票入库一次。</p></section>`;
 }
 </script><!--LOCAL_SEED--><script>'use strict';
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s)), F=Finance;
@@ -689,11 +742,12 @@ const downloadButton=()=>btn('export','导出 CSV','download','plain');
 const options=(vs,v)=>vs.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('');
 function inventory(p,b,a){
  return `<div class="deck">${card('本轮入库',a.data.at(-1).qty+' 盒','期初 '+b.old.qty+' · 新入库 '+b.posted+' · 待购 '+b.need+' 盒','box')+card('台账可售库存',a.available+' 盒','本轮占用 '+(a.data.at(-1).qty-a.available)+' 盒','orders','accent')+card('本轮加权单价',money(a.data.at(-1).qty?a.unit:null),a.old.missing?'请补期初总货值':'实付及分摊费用','coin')+card('未结转货值',money(a.goodsCost==null?null:a.goodsCost-a.cogs),'含履约中库存','wallet')}</div>
+ ${supplyNote(a,b,true)}
  ${batchLog(a)}
  ${a.old.qty?`<section class="panel">${title('期初库存',chip('已含在历史采购中'))}
  ${table(['来源','期初数量','合计采购成本','凭证','操作'],a.old.rows.map(x=>[esc(x.name),x.qty+' 盒',x.cost==null?'待补小票':currency(x.cost,x.currency),receipt('journal',x),edit('journal',x)]))}
  <p class="fine">首轮期初盒数已纳入库存。编辑时填整笔的合计成本，售出后系统扣减可售量。仅将另购的 ${b.need} 盒按实际发生分次登记为新采购。</p></section>`:''}
- <section class="panel">${title('新增采购与凭证',downloadButton())}${table(['入库日期','供应方','盒封','数量','采购单价','实付汇率','附加费','采购成本','操作'],sorted(db.buys).map(x=>[dt(x.date),esc(x.channel),esc(x.seal),x.qty,'£'+fmt(x.gbp),x.fx,money(x.extra),money(F.landed(x)),actions('buys',x)]),'请按真实小票登记入库，预算中的盒数不会自动入账。')}</section>
+ <section class="panel">${title('新增采购与凭证',downloadButton())}${table(['入库日期','供应方','盒封','数量','采购单价','实付汇率','附加费','采购成本','操作'],sorted(db.buys).map(x=>[dt(x.date),esc(x.channel),esc(x.seal),x.qty,'£'+fmt(x.gbp),x.fx+(x.fxEstimated?'（参考）':''),money(x.extra),money(F.landed(x)),actions('buys',x)]),'请按真实小票登记入库，预算中的盒数不会自动入账。')}</section>
  ${brief(a,p,b)}<section class="panel">${title('定价与盈亏试算',btn('plan','调整预算','adjust','plain'))}
  <div class="slider"><span>成交单价</span><input aria-label="模拟成交单价" id="priceTest" type="range" min="0" max="${Math.max(4000,p.list*1.6,p.price*1.6)}" step="1" value="${p.price}"><b id="trial">${money(p.price)}</b></div>
  <div id="trialTable">${sensitivity(p,p.price)}</div><p class="fine">拖动只改变试算。按预算数量、采购单价和费率比较，不会改写历史订单。</p></section>`
@@ -718,6 +772,7 @@ function orders(p,b,a){
  const prior=records().filter(x=>x.type==='整盒成交');
  return `<div class="switchline"><h2>${ic('box')}整盒订单 · 当前可售 ${a.available} 盒</h2>${btn('nav1','查看库存','arrow','plain')}</div><div class="deck">${['待付款','待发货','运输中','待结款'].map((s,i)=>card(s,db.orders.filter(x=>F.stage(x)===s).length+' 笔',['未付也占用库存','请核对物流单号','已发出未签收','到货待平台结算'][i],['orders','box','trend','wallet'][i])).join('')}</div>
  <section class="panel">${title('订单台账',downloadButton())}<div class="filters"><input type="search" id="search" aria-label="搜索订单" placeholder="订单号、买家、物流单号、平台" value="${esc(q)}"><select id="stage" aria-label="履约状态"><option value="">全部状态</option>${options(['待付款','待发货','运输中','待结款','待对账','待评价','已完成','取消','售后中','已退回'],filter)}</select></div><div id="rows">${orderTable(filtered())}</div></section>
+ ${records().some(x=>x.type==='单卡'&&x.deliveryState)?`<section class="panel">${title('单卡发货与结款',btn('nav6','单卡盈亏','arrow','plain'))}${journalTable(records().filter(x=>x.type==='单卡'&&x.deliveryState))}</section>`:''}
  ${prior.length?`<section class="panel">${title('历史整盒销售',chip('单列原币记录'))}${journalTable(prior)}<p class="fine">历史销售已计入项目总账，无需再建订单。售出期初库存请使用上方订单台账。</p></section>`:''}${brief(a,p,b)}`
 }
 function dateFilters(){
@@ -775,11 +830,12 @@ function drawer(name,body,sub='CAMELOT   /   LF-01'){
 }
 function closePanel(force=false){if(!force&&dirty&&!confirm('放弃尚未保存的修改？'))return;panel.close();dirty=false}
 panel.oncancel=e=>{e.preventDefault();closePanel()};
-const platforms=['闲鱼','小红书','卡淘','eBay','线下卡店','微信','其他'];
-function form(k,id){
+const platforms=['Vinted','闲鱼','小红书','卡淘','eBay','线下卡店','微信','其他'];
+function form(k,id,schedule){
   const p=db.plan,original=id?db[k].find(x=>x.id===id):null;
   let r=original||({plan:p,orders:{date:now(),qty:1,channel:'闲鱼',price:p.price,fee:F.round(p.price*p.rate/100),refund:0,delivery:p.ship+p.pack,issue:'正常',source:'自然'},
     buys:{date:today(),qty:1,gbp:p.gbp,fx:p.fx,extra:0},costs:{date:today(),channel:'闲鱼'},quotes:{date:today()}})[k];
+  if(schedule)r={...r,qty:schedule.remaining,gbp:null,date:schedule.date,note:schedule.name+' · 整盒代购'};
   editing={k,id,r};
   function field(key,label,type='number',extra='',optional=false){
     const attrs=`name="${key}" ${optional?'':'required'} ${extra}`,v=esc(r[key]??'');
@@ -792,7 +848,7 @@ function form(k,id){
   if(k==='plan')parts=group('01  /  代购计划')+field('qty','目标总盒数（含期初）')+price()+field('fixed','批次杂费（¥）')+group('02  /  试挂与成交')+field('list','试挂单价（¥）')+field('price','预算成交单价（¥）')+group('03  /  销售费用')+field('rate','平台费率（%）')+field('ship','运费 / 盒（¥）')+field('pack','包材 / 盒（¥）')+field('loss','售后准备 / 盒（¥）')+
     group('04  /  后续轮次假设')+field('cycleDays','每轮天数（可选）','number','',true)+field('singleFlow','每轮单卡净贡献（¥）','number','',true)+
     '<p class="full fine">本批先用期初及已购库存。下轮起按目标盒数全部重新采购。单卡净贡献填预计净到账减另付收卡款及费用，亏损填负数，留空按 0。天数不填时仅显示轮数。</p>';
-  if(k==='buys')parts=date()+txt('channel','商店 / 供应方')+quantity()+field('seal','盒封状态',['待核实','原封','未封盒','店拆盒封'])+price()+field('extra','整笔附加成本（¥）')+txt('ref','采购小票号',true);
+  if(k==='buys')parts=(schedule?'<p class="full fine">仅在实际购买后入库。请按小票填写实际数量、单价、日期和汇率。</p>':'')+date()+txt('channel','商店 / 供应方')+quantity()+field('seal','盒封状态',['待核实','原封','未封盒','店拆盒封'])+price()+field('extra','整笔附加成本（¥）')+txt('ref','采购小票号',true);
   if(k==='costs')parts=date()+platform()+field('kind','支出类别',['广告','售后损失','仓储','平台服务','其他'])+field('amount','实付金额（¥）')+`<p class="full fine">订单已扣的平台费、运费及采购附加成本请勿重复登记。广告费用请与订单平台名称保持一致。</p>`;
   if(k==='quotes')parts=date()+platform()+field('kind','价格类型',['已售','挂牌','首发','缺货','聚合'])+field('seal','盒封',['标称原封','确认原封','未封盒','店拆盒封','未核实'])+field('currency','币种',['CNY','GBP','USD'])+field('price','每盒价格')+field('url','证据链接','url');
   if(k==='orders')parts=group('01  /  订单信息')+platform()+txt('number','平台订单号')+txt('buyer','买家代号（用于去重）')+field('source','获客来源',['自然','广告','转介绍'])+quantity()+field('price','实际成交单价（¥）')+field('date','下单时间','datetime-local')+field('issue','订单状态',['正常','售后中','取消','已退回'])+
@@ -827,6 +883,11 @@ function form(k,id){
       }
       else{
         data.id=id||crypto.randomUUID();
+        if(k==='buys'){
+          if(data.date>today()&&schedule)throw Error('计划尚未到期，请填实际已付款的采购日期。');
+          if(schedule||original?.planId)data.planId=schedule?.id||original.planId;
+          if(original?.fxEstimated&&original.fx===data.fx)data.fxEstimated=true;
+        }
         if(r.file&&!form.elements.remove?.checked)data.file=r.file;
         const file=form.elements.receipt?.files[0];
         if(file){
@@ -915,6 +976,17 @@ async function click(a){
  switch(op){
  case 'close':return closePanel();
  case 'edit':return k==='journal'?journalForm(id):form(k,id);
+ case 'receivePlan':{
+   const schedule=F.pendingPlans(db).find(r=>r.id===k);
+   if(schedule)return form('buys',null,schedule);
+   break
+ }
+ case 'dropPlan':{
+   if(confirm('移除这项待购计划？已入库的采购记录将保留。')){
+     await commit({...db,purchasePlans:db.purchasePlans.filter(r=>r.id!==k)},'移除采购计划');layout()
+   }
+   break
+ }
  case 'newCard':return journalForm();
  case 'newBox':return journalForm(null,true);
  case 'journalCSV':return exportJournal();
@@ -1034,6 +1106,12 @@ async function init(){
       }
     }else if(globalThis.personalSeed){const seed=F.validate(globalThis.personalSeed);await commit(seed,'初始化私人原币账本')}
   }catch{readOnly=true;if(globalThis.personalSeed)db=F.validate(globalThis.personalSeed)}
+  if(globalThis.personalSeed&&globalThis.ledgerDelta&&!readOnly){
+    try{
+      const merged=F.mergeChanges(db,globalThis.ledgerDelta);
+      if(merged!==db)await commit(merged,globalThis.ledgerDelta.label);
+    }catch(e){notify('增量未写入，原账本已保留。'+e.message)}
+  }
   live=!!(db.buys.length||db.costs.length);layout();atmosphere();
   setTimeout(()=>$('#intro')?.remove(),reduced||args.has('quick')?0:1750);
 }

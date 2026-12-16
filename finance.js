@@ -111,8 +111,9 @@ const Finance = (() => {
       const items=rows.filter(x=>['单卡','单卡汇总'].includes(x.type)),closed=items.filter(x=>cardProfit(x)!==null);
       const profit=closed.length?sum(closed,cardProfit):null,cogs=closed.length?sum(closed,x=>x.cost):null;
       const sold=items.filter(x=>['已成交','已结算'].includes(x.stage));
-      return {c,held:items.filter(x=>x.type==='单卡'&&x.stage==='持有中').length,
-        sold:sold.filter(x=>x.type==='单卡').length,net:sum(items.filter(x=>x.stage==='已结算'),x=>x.net),
+      return {c,held:sum(items.filter(x=>x.type==='单卡'&&x.stage==='持有中'),x=>x.qty||1),
+        sold:sum(sold.filter(x=>x.type==='单卡'),x=>x.qty||1),net:sum(items.filter(x=>x.stage==='已结算'),x=>x.net),
+        priced:sum(sold.filter(x=>x.price!=null),x=>x.price),unpriced:sold.filter(x=>x.price==null).length,
         gross:sold.length&&sold.every(x=>x.price!==null)?sum(sold,x=>x.price):null,cogs,profit,roi:div(profit,cogs),
         pool:sum(rows.filter(x=>x.type==='卡盒采购'),x=>x.cost),allocated:sum(items.filter(x=>x.basis==='拆盒分摊'),x=>x.cost||0),
         pending:items.filter(x=>x.stage!=='持有中'&&cardProfit(x)===null).length};
@@ -127,6 +128,7 @@ const Finance = (() => {
     const paid=list=>list.filter(x=>x.stage==='已结算');
     const pending=single.filter(x=>x.stage==='已成交');
     const history=amount(base,'cost'),historicGBP=sum(base.filter(x=>x.currency==='GBP'),x=>x.cost);
+    const openedGBP=sum(base.filter(x=>x.currency==='GBP'&&x.basis==='自拆'),x=>x.cost);
     const boughtGBP=sum(db.buys,x=>x.qty*x.gbp);
     const stockGBP=round(historicGBP+boughtGBP);
     const stockCNY=sum(base.filter(x=>x.currency==='CNY'),x=>x.cost);
@@ -152,11 +154,36 @@ const Finance = (() => {
     const full=budget(p),repeat=round(full.profit+(p.singleFlow??0));
     const cycles=after>=0?0:repeat>0?Math.ceil(round(-after*100)/round(repeat*100)):null;
     const days=cycles!==null&&p.cycleDays?cycles*p.cycleDays:null;
-    return {a,b,occupied,history,historicGBP,stockGBP,stockCNY,boxIn,singleIn,boxOut,singleBuy,singleOut,
+    return {a,b,occupied,history,historicGBP,openedGBP,boughtGBP,stockGBP,stockCNY,boxIn,singleIn,boxOut,singleBuy,singleOut,
       inflow,spent,balance,gap,recovery,pendingGross,unresolved,unchecked,free,inFlight,fixedLeft,
       additional,after,full,repeat,cycles,days};
   }
 
+  // 计划只安排目标内的采购日程，实物和现金只能由真实采购产生。
+  function pendingPlans(db){
+    return (db.purchasePlans||[]).map(x=>{
+      const posted=sum(db.buys.filter(b=>b.planId===x.id),b=>b.qty);
+      return {...x,remaining:Math.max(0,x.qty-posted)};
+    }).filter(x=>x.remaining>0);
+  }
+  // 离线更新合并指定的增量记录。保留用户自己的预算、已改凭证和手工删除。
+  function mergeChanges(db,change){
+    if(!change||db.appliedChanges?.includes(change.key))return db;
+    const next={...db,appliedChanges:[...(db.appliedChanges||[]),change.key]};
+    for(const k of ['journal','buys','purchasePlans']){
+      const prior=db[k]||[];
+      next[k]=[...(change[k]||[]).filter(x=>!prior.some(r=>r.id===x.id)).map(x=>
+        k==='buys'&&x.fx==null?{...x,fx:db.plan.fx}:x),...prior];
+    }
+    for(const paid of change.settlements||[]){
+      const i=next.journal.findIndex(r=>r.id===paid.id&&r.type==='单卡'&&r.currency===paid.currency);
+      const old=next.journal[i];
+      if(old?.stage==='已成交'&&old.net==null){
+        next.journal[i]={...old,stage:'已结算',net:paid.net,note:paid.note??old.note};
+      }
+    }
+    return validate(next);
+  }
   function validate(db) {
     const assert=(ok,msg)=>{if(!ok) throw Error(msg||'账本格式不正确')};
     const num=(v,min=0,max=1e8)=>assert(Number.isFinite(v)&&v>=min&&v<=max,'金额、数量或费率超出范围');
@@ -198,15 +225,26 @@ const Finance = (() => {
         }
       }
     }
+    if(db.appliedChanges!=null)assert(Array.isArray(db.appliedChanges)&&db.appliedChanges.every(x=>typeof x==='string'));
+    if(db.purchasePlans!=null){
+      assert(Array.isArray(db.purchasePlans));
+      for(const x of db.purchasePlans){
+        date(x.date);qty(x.qty);string(x.name);
+        assert(typeof x.id==='string'&&/^[a-zA-Z0-9_-]+$/.test(x.id)&&!ids.has(x.id),'采购计划编号错误');
+        ids.add(x.id);
+      }
+    }
     if(db.highLimit!=null)num(db.highLimit,.01,1e9);
     db.journal??=[];assert(Array.isArray(db.journal));
     for(const r of db.journal){
       for(const key of ['name','channel','id','basis'])string(r[key]);
       assert(/^[a-zA-Z0-9_-]+$/.test(r.id)&&!ids.has(r.id));ids.add(r.id);
       assert(['单卡','单卡汇总','卡盒采购','整盒成交','整盒存量'].includes(r.type)&&['GBP','CNY'].includes(r.currency));
-      assert(['待补录','持有中','已成交','已结算','已转明细'].includes(r.stage));
+      assert(['待补录','持有中','已成交','已结算','已转明细','已入账'].includes(r.stage));
       for(const k of ['price','cost','net','extra'])if(r[k]!==null)num(r[k]);
-      if(r.type==='整盒存量')qty(r.qty);
+      if(r.type==='整盒存量'||(r.type==='单卡'&&r.qty!=null))qty(r.qty);
+      if(r.deliveryState!=null)assert(['','待发货','已发货','已签收'].includes(r.deliveryState),'单卡物流状态错误');
+      if(r.stage==='已入账')assert(r.type==='卡盒采购','已入账仅用于卡盒采购');
       if(r.type==='卡盒采购')assert(r.cost!==null,'请填入卡盒采购成本');
       if(['卡盒采购','整盒存量'].includes(r.type))assert(!['已成交','已结算'].includes(r.stage),'期初存量请保留原始数量，售出时在订单履约中登记。');
       if(r.stage==='已结算')assert(r.net!==null,'已结算需填写净到账，可暂缺原成交价');
@@ -237,6 +275,6 @@ const Finance = (() => {
     }
     return db;
   }
-  return {project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
+  return {pendingPlans,mergeChanges,project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
 })();
 if(typeof module!=='undefined') module.exports=Finance;
