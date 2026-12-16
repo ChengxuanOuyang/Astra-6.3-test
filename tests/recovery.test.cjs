@@ -91,3 +91,31 @@ test('待购计划在按小票入库时分次核销，保留无关采购',()=>{
  next.buys.push({...buy(1),id:'plan-rest',planId:'plan1'});assert.deepEqual(F.pendingPlans(next),[]);
  assert.equal(F.report(F.validate(next)).available,5);
 });
+test('排期货款先占用采购预算，分次按实价抵减并保留未排期目标',()=>{
+ const d=fresh(),schedule={id:'schedule',date:'2026-10-03',name:'样品',qty:2};
+ const previous={key:'first',purchasePlans:[schedule]};
+ const patch={key:'next',previous,planEstimates:[{id:schedule.id,gbp:57}],
+   settlements:[{id:'E',currency:'GBP',net:76}]};
+ const updated=F.mergeChanges(d,patch),a=F.project(updated);
+ assert.equal(a.inflow,1560);assert.equal(a.pendingGross,0);assert.equal(a.stockGBP,500);
+ assert.equal(a.b.scheduledGBP,114);assert.equal(a.b.addGBP,214);assert.equal(a.plannedSpend,6140);
+ assert.equal(a.b.unscheduled,2);assert.equal(a.a.available,2);assert.equal(a.plannedBalance,-4580);
+ assert.deepEqual(F.mergeChanges(F.mergeChanges(d,previous),patch),updated);
+ assert.equal(F.mergeChanges(updated,patch),updated);
+ updated.buys.push({...buy(1),planId:schedule.id,gbp:53});
+ const b=F.project(F.validate(updated));assert.equal(b.stockGBP,553);assert.equal(b.b.scheduledGBP,57);
+ assert.equal(b.plannedSpend,6100);assert.equal(b.b.addGBP,157);assert.equal(b.after,a.after+40);
+ updated.buys.push({...buy(1),id:'rest',planId:schedule.id,gbp:57});
+ const c=F.project(F.validate(updated));assert.equal(c.spent,b.plannedSpend);assert.equal(c.b.scheduledGBP,0);
+ assert.equal(c.b.addGBP,100);assert.equal(c.after,b.after);
+ assert.throws(()=>F.validate({...updated,purchasePlans:[{...schedule,gbp:-2}]}));
+});
+test('增量更新不恢复已取消计划，不覆盖手动预估价或复核备注',()=>{
+ const previous={key:'base',purchasePlans:[{id:'S',name:'计划',qty:1,date:'2026-10-05'}]};
+ const next=F.mergeChanges(fresh(),previous);next.purchasePlans[0].gbp=45;
+ next.journal[4].note='已补充';
+ const paid={key:'paid',previous,planEstimates:[{id:'S',gbp:55}],settlements:[{id:'E',currency:'GBP',net:77,originalNote:'待补',note:'已核实'}]};
+ const result=F.mergeChanges(next,paid);
+ assert.equal(result.journal[4].note,'已补充');assert.equal(F.project(result).b.scheduledGBP,45);
+ assert.equal(F.project(F.mergeChanges({...next,purchasePlans:[]},paid)).b.scheduledGBP,0);
+});

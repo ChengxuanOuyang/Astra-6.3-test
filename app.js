@@ -131,7 +131,7 @@ function inventory(p,b,a){
  ${batchLog(a)}
  ${a.old.qty?`<section class="panel">${title('期初库存',chip('已含在历史采购中'))}
  ${table(['来源','期初数量','合计采购成本','凭证','操作'],a.old.rows.map(x=>[esc(x.name),x.qty+' 盒',x.cost==null?'待补小票':currency(x.cost,x.currency),receipt('journal',x),edit('journal',x)]))}
- <p class="fine">首轮期初盒数已纳入库存。编辑时填整笔的合计成本，售出后系统扣减可售量。仅将另购的 ${b.need} 盒按实际发生分次登记为新采购。</p></section>`:''}
+ <p class="fine">首轮期初盒数已纳入库存。编辑时填整笔的合计成本，售出后系统扣减可售量。${b.scheduledQty?'已排期的 '+b.scheduledQty+' 盒请从上方「按小票入库」登记。':''}未排期的 ${b.unscheduled} 盒可直接新增采购。</p></section>`:''}
  <section class="panel">${title('新增采购与凭证',downloadButton())}${table(['入库日期','供应方','盒封','数量','采购单价','实付汇率','附加费','采购成本','操作'],sorted(db.buys).map(x=>[dt(x.date),esc(x.channel),esc(x.seal),x.qty,'£'+fmt(x.gbp),x.fx+(x.fxEstimated?'（参考）':''),money(x.extra),money(F.landed(x)),actions('buys',x)]),'请按真实小票登记入库，预算中的盒数不会自动入账。')}</section>
  ${brief(a,p,b)}<section class="panel">${title('定价与盈亏试算',btn('plan','调整预算','adjust','plain'))}
  <div class="slider"><span>成交单价</span><input aria-label="模拟成交单价" id="priceTest" type="range" min="0" max="${Math.max(4000,p.list*1.6,p.price*1.6)}" step="1" value="${p.price}"><b id="trial">${money(p.price)}</b></div>
@@ -327,7 +327,7 @@ function backup(){download('Camelot-backup-'+today()+'-v'+db.revision+'.json',JS
 function exportCSV(){
  const costOf=F.report(db).costOf;
  const a=F.report(db,start,end);
- const arr=page===1?[['入库日期','商店','票号','封膜','盒数','单价GBP','汇率','附加费','总成本','凭证','备注'],...a.old.rows.map(x=>[x.date,x.channel,'期初','',x.qty,'','','',x.cost==null?'':F.round(x.cost*(x.currency==='GBP'?db.plan.fx:1)),x.file?.name,'已包含在历史采购款']),...db.buys.map(x=>[x.date,x.channel,x.ref,x.seal,x.qty,x.gbp,x.fx,x.extra,F.landed(x),x.file?.name,x.note])]:
+ const arr=page===1?[['入库日期','商店','票号','封膜','盒数','单价GBP','汇率','附加费','总成本','凭证','备注'],...a.old.rows.map(x=>[x.date,x.channel,'期初','',x.qty,'','','',x.cost==null?'':F.round(x.cost*(x.currency==='GBP'?db.plan.fx:1)),x.file?.name,'已包含在历史采购款']),...db.buys.map(x=>[x.date,x.channel,x.ref,x.seal,x.qty,x.gbp,x.fx,x.extra,F.landed(x),x.file?.name,x.note]),...(F.pendingPlans(db).length?[[],['预计日期','待采购商品','剩余盒数','预估单价 GBP','预估小计 GBP（未付）'],...F.pendingPlans(db).map(x=>[x.date,x.name,x.remaining,x.gbp??db.plan.gbp,F.round(x.remaining*(x.gbp??db.plan.gbp))])]:[])]:
  page===2?[['订单','平台','买家','获客','盒数','单价','总价','状态','下单','付款','发货','到货','结款','评价','快递','退款','扣费','运包','应收','实收','差额','订单贡献','凭证','备注'],...filtered().map(x=>[x.number,x.channel,x.buyer,x.source,x.qty,x.price,F.gross(x),F.stage(x),x.date,x.paid,x.shipped,x.delivered,x.settled,x.review,x.tracking,x.refund,x.fee,x.delivery,F.expected(x),x.received,x.received===null?'':F.round(x.received-F.expected(x)),F.checked(x)&&costOf(x)!==null?F.round(F.revenue(x)-x.fee-x.delivery-costOf(x)):'',x.file?.name,x.note])]:
  page===3?[['日期','平台','类型','金额','备注','凭证'],...db.costs.filter(x=>(!start||x.date>=start)&&(!end||x.date<=end)).map(x=>[x.date,x.channel,x.kind,x.amount,x.note,x.file?.name])]:
  page===5?[['日期','平台','盒封','类型','币种','单盒价格','证据','说明'],...[...markets,...db.quotes].map(x=>[x.date,x.channel,x.seal,x.kind,x.currency,x.price,x.url,x.note])]:
@@ -365,6 +365,16 @@ async function click(a){
    const schedule=F.pendingPlans(db).find(r=>r.id===k);
    if(schedule)return form('buys',null,schedule);
    break
+ }
+ case 'estimatePlan':{
+   const plan=F.pendingPlans(db).find(x=>x.id===k);
+   if(!plan)return;
+   const value=prompt('每盒预估采购单价（英镑）',plan.gbp??db.plan.gbp);
+   if(value===null)return;
+   const gbp=F.round(Number(value));
+   if(!Number.isFinite(gbp)||gbp<0.01||gbp>1e8)throw Error('请填写有效的英镑单价');
+   await commit({...db,purchasePlans:db.purchasePlans.map(x=>x.id===k?{...x,gbp}:x)},'调整待购预估单价');
+   layout();break
  }
  case 'dropPlan':{
    if(confirm('移除这项待购计划？已入库的采购记录将保留。')){
@@ -442,7 +452,7 @@ document.addEventListener('pointermove',e=>{
 const crestRing=`<svg class="wheel" viewBox="-110 -110 220 220"><g stroke="currentColor" fill="none" stroke-width=".55"><circle r="100"/><circle r="93" stroke-dasharray="1 3"/><circle r="83"/><path d="M0 -100 86.6 50 -86.6 50Z M0 100 86.6 -50 -86.6 -50Z"/>${Array.from({length:12},(_,i)=>`<path transform="rotate(${i*30})" d="M0 -105 3 -94 0 -79 -3 -94Z"/>`).join('')}</g></svg>`;
 function movie(){
  const p=db.plan,v=F.project(db),b=v.b,c=$('#cinema');
- const data=[['起点 · 累计卡盒采购',funded(v),'目前净到账 '+money(v.inflow)+'，全项目'+gapLabel(v.balance)+'。'],['代购 · 补货','待投入 '+pounds(b.addGBP),'期初 '+b.old.qty+' 盒，新增已购 '+b.posted+' 盒，剩余 '+b.need+' 盒按每盒 '+pounds(p.gbp)+' 试算。'],['结算 · 本批货值','批次预计利润 '+money(b.profit),'每盒预算成交 '+money(p.price)+'。旧盒成本计入利润，旧盒本金无需再付。'],['复盘 · 项目现金','本批后'+gapLabel(v.after),v.cycles===null?'当前轮次假设下现金无法回正。':v.cycles?'每轮净贡献 '+money(v.repeat)+'，之后预计还需 '+v.cycles+' 轮。':'按此假设，全项目现金可覆盖支出。']];
+ const data=[['起点 · 累计卡盒采购',funded(v),'目前净到账 '+money(v.inflow)+'，全项目'+gapLabel(v.balance)+'。'],['代购 · 补货','待投入 '+pounds(b.addGBP),'期初 '+b.old.qty+' 盒，新增已购 '+b.posted+' 盒。'+(b.scheduledQty?'已排期 '+b.scheduledQty+' 盒约 '+pounds(b.scheduledGBP)+'。':'')+(b.unscheduled?'其余 '+b.unscheduled+' 盒按每盒 '+pounds(p.gbp)+' 试算。':'')],['结算 · 本批货值','批次预计利润 '+money(b.profit),'每盒预算成交 '+money(p.price)+'。旧盒成本计入利润，旧盒本金无需再付。'],['复盘 · 项目现金','本批后'+gapLabel(v.after),v.cycles===null?'当前轮次假设下现金无法回正。':v.cycles?'每轮净贡献 '+money(v.repeat)+'，之后预计还需 '+v.cycles+' 轮。':'按此假设，全项目现金可覆盖支出。']];
  c.innerHTML=`<div class="spool"><div class="scene"><div class="world"></div><div class="orbit">${crestRing}${crest}</div><div class="sceneText"></div><div class="scrub"></div>${btn('endMovie','返回工作台','x')}<p>向下滚动或滑动 &nbsp; ↓ &nbsp; 控制推演进度</p></div></div>`;c.showModal();c.scrollTop=0;let cur=0;
  function tick(){
    if(!c.open)return;

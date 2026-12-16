@@ -41,17 +41,21 @@ const Finance = (() => {
     return validate({...db,rounds:[...(db.rounds||[]),{date,ids,fx:db.plan.fx}]});
   }
   function budget(p,d) {
+    const scheduled=d?pendingPlans(d):[];
+    const scheduledQty=sum(scheduled,x=>x.remaining);
+    const scheduledGBP=sum(scheduled,x=>x.remaining*(x.gbp??p.gbp));
     if(d?.rounds?.length)d=batches(d).at(-1);
     const old=d?opening(d,p):{qty:0,estimate:0,missing:0};
     const posted=d?sum(d.buys,x=>x.qty):0;
-    const qty=Math.max(p.qty,old.qty+posted);
-    const need=qty-old.qty-posted,addGBP=round(need*p.gbp),add=round(addGBP*p.fx);
+    const qty=Math.max(p.qty,old.qty+posted+scheduledQty);
+    const need=qty-old.qty-posted,unscheduled=need-scheduledQty;
+    const addGBP=round(scheduledGBP+unscheduled*p.gbp),add=round(addGBP*p.fx);
     const purchased=d?sum(d.buys,landed):0;
     const purchase=round(old.estimate+purchased+add),total=round(purchase+p.fixed);
     const fee=round(p.rate*p.price/100), fulfill=round(p.ship+p.pack+p.loss);
     const net=round(p.price-fee-fulfill), sales=round(p.price*qty);
     const profit=round(net*qty-total);
-    return {old,posted,qty,need,addGBP,add,purchased,purchase,total,sales,fee,fulfill,net,profit,unit:total/qty,
+    return {old,posted,qty,need,scheduledQty,scheduledGBP,unscheduled,addGBP,add,purchased,purchase,total,sales,fee,fulfill,net,profit,unit:total/qty,
       breakeven:(total/qty+fulfill)/(1-p.rate/100),
       recover:net>0?Math.ceil(total/net):null,margin:div(profit,sales),roi:div(profit,total)};
   }
@@ -139,6 +143,8 @@ const Finance = (() => {
     const boxOut=round(a.cashOut+amount([...base,...box,...a.old.rows],'extra'));
     const inflow=round(boxIn+singleIn),spent=round(history+boxOut+singleOut);
     const balance=round(inflow-spent),gap=Math.max(0,-balance),recovery=div(inflow,spent);
+    const plannedSpend=round(spent+round(b.scheduledGBP*fx));
+    const plannedBalance=round(inflow-plannedSpend);
     const pendingGross=amount(pending,'price');
     const unresolved=single.filter(x=>x.basis==='待确认'||(x.basis==='收卡'&&x.cost==null)).length;
     const unchecked=[...paid(single),...paid(box)].filter(x=>x.extra==null).length;
@@ -156,10 +162,10 @@ const Finance = (() => {
     const days=cycles!==null&&p.cycleDays?cycles*p.cycleDays:null;
     return {a,b,occupied,history,historicGBP,openedGBP,boughtGBP,stockGBP,stockCNY,boxIn,singleIn,boxOut,singleBuy,singleOut,
       inflow,spent,balance,gap,recovery,pendingGross,unresolved,unchecked,free,inFlight,fixedLeft,
-      additional,after,full,repeat,cycles,days};
+      plannedSpend,plannedBalance,additional,after,full,repeat,cycles,days};
   }
 
-  // 计划只安排目标内的采购日程，实物和现金只能由真实采购产生。
+  // 已排期的盒数优先占用本轮预算。实际入库后按关联编号抵减预估。
   function pendingPlans(db){
     return (db.purchasePlans||[]).map(x=>{
       const posted=sum(db.buys.filter(b=>b.planId===x.id),b=>b.qty);
@@ -169,17 +175,23 @@ const Finance = (() => {
   // 离线更新合并指定的增量记录。保留用户自己的预算、已改凭证和手工删除。
   function mergeChanges(db,change){
     if(!change||db.appliedChanges?.includes(change.key))return db;
+    if(change.previous)db=mergeChanges(db,change.previous);
     const next={...db,appliedChanges:[...(db.appliedChanges||[]),change.key]};
     for(const k of ['journal','buys','purchasePlans']){
       const prior=db[k]||[];
       next[k]=[...(change[k]||[]).filter(x=>!prior.some(r=>r.id===x.id)).map(x=>
         k==='buys'&&x.fx==null?{...x,fx:db.plan.fx}:x),...prior];
     }
+    for(const estimate of change.planEstimates||[]){
+      const i=next.purchasePlans.findIndex(x=>x.id===estimate.id);
+      if(i>=0&&next.purchasePlans[i].gbp==null)next.purchasePlans[i]={...next.purchasePlans[i],gbp:estimate.gbp};
+    }
     for(const paid of change.settlements||[]){
       const i=next.journal.findIndex(r=>r.id===paid.id&&r.type==='单卡'&&r.currency===paid.currency);
       const old=next.journal[i];
       if(old?.stage==='已成交'&&old.net==null){
-        next.journal[i]={...old,stage:'已结算',net:paid.net,note:paid.note??old.note};
+        const preserve=paid.originalNote!=null&&old.note!==paid.originalNote;
+        next.journal[i]={...old,stage:'已结算',net:paid.net,note:preserve?old.note:(paid.note??old.note)};
       }
     }
     return validate(next);
@@ -230,6 +242,7 @@ const Finance = (() => {
       assert(Array.isArray(db.purchasePlans));
       for(const x of db.purchasePlans){
         date(x.date);qty(x.qty);string(x.name);
+        if(x.gbp!=null)num(x.gbp,.01);
         assert(typeof x.id==='string'&&/^[a-zA-Z0-9_-]+$/.test(x.id)&&!ids.has(x.id),'采购计划编号错误');
         ids.add(x.id);
       }
