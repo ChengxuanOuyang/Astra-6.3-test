@@ -11,7 +11,7 @@ const Payback=(()=>{
       <div class="pb-control"><label for="pb-qty">销售数量</label>
         <div class="pb-step"><button aria-label="减少一盒" data-step="-1">−</button><input id="pb-qty" type="number" step="1" inputmode="numeric" data-pb="qty"><span>盒</span><button aria-label="增加一盒" data-step="1">+</button></div>
         <input type="range" step="1" id="pb-range" aria-label="拖动调整销售数量">
-        <div class="pb-jump"><button data-target="6">6 盒</button><button data-target="10">10 盒</button><button id="pb-cross">回本点</button></div>
+        <div class="pb-jump"><button id="pb-stock">售完现货</button><button data-target="10">10 盒</button><button id="pb-cross">回本点</button></div>
       </div>
       <div class="pb-fields">${field('price','售价 / 盒（¥）')+field('gbp','补货价 / 盒（£）')+field('cards','新增单卡净回款（¥）')+field('rate','平台费率（%）')+field('ship','运费 / 盒（¥）')}</div>
       <div id="pb-out" aria-live="polite"></div>
@@ -48,13 +48,22 @@ const Payback=(()=>{
       <div class="pb-caption bottom-note">${threshold==null?'当前参数下，模拟范围内无法回本':`<b>首次回本　${threshold} 盒</b><span>${threshold>min?(threshold-1)+' 盒 '+signed(at(threshold-1).balance)+'　→　':''}${threshold} 盒 ${signed(at(threshold).balance)}</span>`}</div></div>`;
   }
   function attach(root,v){
-    const initial=()=>({...F.projectionDefaults(),qty:Math.max(6,v.occupied)});
+    const stock=v.a.data.at(-1).qty;
+    const initial=()=>({...F.projectionDefaults(),qty:stock||F.projectionDefaults().qty});
+    const stockButton=$('#pb-stock');
+    stockButton.dataset.target=stock;
+    stockButton.textContent='现货 '+stock+' 盒';
     const key='camelot-projection-v2-'+(globalThis.personalSeed?'offline':ledgerKey);
     if(!draft||book!==db){
       draft=initial();book=db;
       if(!demo)try{
         const saved=JSON.parse(localStorage.getItem(key));
-        if(saved){saved.qty=Math.max(v.occupied,saved.qty);F.projection(v,saved);draft=saved}
+        if(saved){
+          const {stockQty,...settings}=saved;
+          const follow=stockQty!==undefined?settings.qty===stockQty:settings.qty===F.projectionDefaults().qty&&db.buys.some(F.opened);
+          settings.qty=follow?stock:Math.max(v.occupied,settings.qty);
+          F.projection(v,settings);draft=settings
+        }
       }catch{}
     }
     const fields=[...root.querySelectorAll('[data-pb]')],input=$('#pb-qty'),slider=$('#pb-range'),cross=$('#pb-cross');
@@ -67,7 +76,7 @@ const Payback=(()=>{
         out.innerHTML=`<p role="alert" class="negative">${esc(e.message)}</p>`;math.innerHTML='';cross.disabled=true;model=null;return;
       }
       draft=inputs;
-      if(!demo)try{localStorage.setItem(key,JSON.stringify(inputs))}catch{}
+      if(!demo)try{localStorage.setItem(key,JSON.stringify({...inputs,stockQty:stock}))}catch{}
       const {result:r,threshold,unit,fee,fx,min,limit,received,inTransit}=model;
       input.min=slider.min=min;input.max=limit;
       slider.max=Math.min(limit,Math.max(30,threshold==null?0:threshold+5,Math.ceil(r.qty/10)*10,received+5));slider.value=r.qty;
@@ -84,7 +93,7 @@ const Payback=(()=>{
         <span>单盒净回款 <b>${money(unit)}</b>　补货后每盒净增 <b>${signed(model.marginal)}</b></span></div>`;
       math.innerHTML=`<div class="streams">${lines([['实际累计投入',v.spent],['预计新增采购',r.addedCost],['累计投入',r.spent]])}${lines([['已到账 · 两项业务',v.inflow],['在途订单预计净回款',inTransit],['新增整盒净回款',r.boxes],['新增单卡净回款',inputs.cards],['累计净回款',r.receipts]])}</div>
       ${r.gap>0?btn('fillGap','单卡净回款再增加 '+money(r.gap)+' 即可回本 · 填入试算','','compact'):''}
-      <p class="fine">本轮已入库 ${received} 盒，目标销量含已接 ${min} 盒。超出库存才补货，已排期的采购计入预计支出。补货按 £1 = ¥${fx} 折算。每盒售价 ${money(inputs.price)}，扣平台费 ${money(fee)}、运费 ${money(inputs.ship)}。单卡只填未来新增净额。此处不预扣包材、售后准备和批次杂费，完整批次预算见下方。</p>
+      <p class="fine">本轮代购 ${received} 盒，目标销量含已接 ${min} 盒。超出库存才补货，已排期的采购计入预计支出。补货按 £1 = ¥${fx} 折算。每盒售价 ${money(inputs.price)}，扣平台费 ${money(fee)}、运费 ${money(inputs.ship)}。单卡只填未来新增净额。此处不预扣包材、售后准备和批次杂费，完整批次预算见下方。</p>
       <p class="fine">Balance = 累计净回款 − 累计投入。回本进度以 100% 封顶，盈利进度为正结余 ÷ 累计投入。两者均按现金计算。调整推演不会写入账本。</p>`;
     }
     const set=n=>{input.value=Math.max(v.occupied,Math.min(+input.max||10000,n));update()};

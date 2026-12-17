@@ -26,3 +26,29 @@ test('拆盒分摊不得超过采购池',()=>{
  const d=F.defaults(),row={type:'卡盒采购',name:'EXAMPLE',id:'T1',channel:'example',stage:'待补录',basis:'卡盒采购',currency:'GBP',cost:100,price:null,extra:null,net:null};
  d.journal=[row,{...row,id:'T2',type:'单卡',stage:'持有中',basis:'拆盒分摊',cost:101}];assert.throws(()=>F.validate(d));
 });
+test('原封转自拆按原小票分摊，采购和结算均不重记',()=>{
+ const d=fresh(),b=d.buys[0];
+ b.extra=3.27;b.planId='planned';
+ d.purchasePlans=[{id:b.planId,name:'商品',date:b.date,qty:b.qty}];
+ const n=F.changeUse(d,b.id,'2026-12-04'),v=F.project(n),prior=F.project(d);
+ assert.equal(v.a.available,prior.a.available-1);
+ assert.equal(v.b.need,1);assert.equal(v.b.scheduledQty,0);assert.equal(v.openedGBP,b.gbp);
+ assert.equal(F.cards(n.journal,n.buys)[0].pool,b.gbp);
+ assert.equal(F.round(v.a.transferred+v.a.goodsCost),F.landed(b));
+ assert.deepEqual(F.sales(n),F.sales(d));
+ assert.deepEqual([v.spent,v.inflow,v.stockGBP],[prior.spent,prior.inflow,prior.stockGBP]);
+ for(const day of [b.date,'2026-12-04'])assert.equal(F.cashPeriod(n,day,day).spent,F.cashPeriod(d,day,day).spent);
+ const model=F.projection(v,F.projectionDefaults());
+ assert.equal(model.at(9).toBuy,0);assert.equal(model.at(10).toBuy,1);
+ assert.equal(F.report(F.changeUse(n,b.id,null)).available,prior.a.available);
+ assert.equal(F.opened(b),0);
+});
+test('拒绝超量、抢占已售库存、早于采购和跨结转期的自拆',()=>{
+ const d=fresh(),b=d.buys[0];b.qty=2;
+ assert.throws(()=>F.changeUse(d,b.id,'2026-11-30'),/日期/);
+ const n=F.changeUse(d,b.id,'2026-12-04');
+ assert.throws(()=>F.changeUse(n,b.id,'2026-12-05'),/库存/);
+ const closed=F.closeBatch(n,'2026-12-05');
+ assert.throws(()=>F.changeUse(closed,b.id,null),/未结转/);
+ assert.throws(()=>F.validate({...d,buys:[{...b,openedDates:Array(3).fill(b.date)}]}),/购入盒数/);
+});

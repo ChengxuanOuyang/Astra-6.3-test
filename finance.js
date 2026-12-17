@@ -25,8 +25,8 @@ const Finance = (() => {
     return groups;
   }
   function batchStats(g) {
-    const old=opening(g),qty=old.qty+sum(g.buys,b=>b.qty);
-    const cost=old.missing?null:round(old.known+sum(g.buys,landed));
+    const old=opening(g),qty=old.qty+sum(g.buys,boxQty);
+    const cost=old.missing?null:round(old.known+sum(g.buys,boxCost));
     const unit=cost==null?null:div(cost,qty)||0;
     const sales=g.orders.filter(active),received=sum(sales,x=>x.received??0);
     const delivery=sum(sales.filter(x=>x.shipped),x=>x.delivery),expenses=sum(g.costs,x=>x.amount);
@@ -46,11 +46,11 @@ const Finance = (() => {
     const scheduledGBP=sum(scheduled,x=>x.remaining*(x.gbp??p.gbp));
     if(d?.rounds?.length)d=batches(d).at(-1);
     const old=d?opening(d,p):{qty:0,estimate:0,missing:0};
-    const posted=d?sum(d.buys,x=>x.qty):0;
+    const posted=d?sum(d.buys,boxQty):0;
     const qty=Math.max(p.qty,old.qty+posted+scheduledQty);
     const need=qty-old.qty-posted,unscheduled=need-scheduledQty;
     const addGBP=round(scheduledGBP+unscheduled*p.gbp),add=round(addGBP*p.fx);
-    const purchased=d?sum(d.buys,landed):0;
+    const purchased=d?sum(d.buys,boxCost):0;
     const purchase=round(old.estimate+purchased+add),total=round(purchase+p.fixed);
     const fee=round(p.rate*p.price/100), fulfill=round(p.ship+p.pack+p.loss);
     const net=round(p.price-fee-fulfill), sales=round(p.price*qty);
@@ -60,6 +60,25 @@ const Finance = (() => {
       recover:net>0?Math.ceil(total/net):null,margin:div(profit,sales),roi:div(profit,total)};
   }
   const landed = b => round(b.qty*b.gbp*b.fx+b.extra);
+  // 原小票不变。以整笔入库成本按数量分摊，尾差保留在已转自拆部分。
+  const opened=b=>b.openedDates?.length||0;
+  const boxQty=b=>b.qty-opened(b);
+  const boxCost=b=>round(landed(b)*boxQty(b)/b.qty);
+  const transferGBP=buys=>sum(buys,b=>opened(b)*b.gbp);
+  function changeUse(db,id,day){
+    const b=batches(db).at(-1).buys.find(r=>r.id===id);
+    if(!b)throw Error('请选择未结转的采购记录。');
+    const dates=[...(b.openedDates||[])];
+    if(day===null){
+      if(!dates.length)throw Error('这笔采购没有可撤销的自拆记录。');
+      dates.pop();
+    }else{
+      if(!boxQty(b)||!report(db).available)throw Error('没有剩余可售库存。');
+      dates.push(day);
+    }
+    const next={...b,openedDates:dates};
+    return validate({...db,buys:db.buys.map(x=>x.id===id?next:x)});
+  }
   const active = x => !['取消','已退回'].includes(x.issue);
   const gross = x => round(x.qty*x.price);
   const revenue = x => round(gross(x)-x.refund);
@@ -69,8 +88,8 @@ const Finance = (() => {
   const period = (d,start,end) => !!d&&(!start||d.slice(0,10)>=start)&&(!end||d.slice(0,10)<=end);
   function report(db,start='',end='',channel=''){
     const inTime=d=>period(d,start,end);
-    const buys=db.buys,old=opening(db,{...db.plan,fx:db.rounds?.[0]?.fx??db.plan.fx}),qty=old.qty+sum(buys,b=>b.qty);
-    const cashCost=sum(buys,landed),goodsCost=old.missing?null:round(cashCost+old.known);
+    const buys=db.buys,old=opening(db,{...db.plan,fx:db.rounds?.[0]?.fx??db.plan.fx}),qty=old.qty+sum(buys,boxQty);
+    const cashCost=sum(buys,boxCost),goodsCost=old.missing?null:round(cashCost+old.known);
     const groups=batches(db),data=groups.map(batchStats);
     const unit=data.at(-1).unit,unitByOrder=new Map();
     groups.forEach((g,i)=>g.orders.forEach(o=>unitByOrder.set(o.id,data[i].unit)));
@@ -84,7 +103,8 @@ const Finance = (() => {
     const contribution=cogs===null?null:round(sales-fees-freight-cogs);
     const profit=contribution===null?null:round(contribution-opex);
     const cashIn=sum(real.filter(x=>inTime(x.settled)),x=>x.received||0);
-    const cashBuys=sum(buys.filter(x=>inTime(x.date)),landed);
+    const paidBuys=buys.filter(x=>inTime(x.date));
+    const cashBuys=sum(paidBuys,boxCost),transferred=round(sum(paidBuys,landed)-cashBuys);
     const cashOut=sum(real.filter(x=>inTime(x.shipped)),x=>x.delivery)+opex+cashBuys;
     const acquired=new Set(),buyers=new Set(),first=new Map();
     for(const x of db.orders.filter(checked).sort((a,b)=>a.settled.localeCompare(b.settled)||a.id.localeCompare(b.id))){
@@ -95,7 +115,7 @@ const Finance = (() => {
       if(x.source==='广告'&&first.get(x.buyer)===x.id) acquired.add(x.buyer);
     }
     const attributed=sum(done.filter(x=>x.source==='广告'),revenue);
-    return {qty,unit,costOf,cashCost,goodsCost,old,groups,data,occupied:sum(real,x=>x.qty),available:qty-sum(real,x=>x.qty),
+    return {qty,unit,costOf,transferred,cashCost,goodsCost,old,groups,data,occupied:sum(real,x=>x.qty),available:qty-sum(real,x=>x.qty),
       sold,done,sales,fees,freight,cogs,contribution,profit,ads,opex,cashIn,cashOut:round(cashOut),
       netCash:round(cashIn-cashOut),cashBuys,margin:profit===null?null:div(profit,sales),grossMargin:cogs===null?null:div(sales-cogs,sales),
       perOrder:div(sales,done.length),avg:div(sales,sold),sellThrough:div(sold,qty),
@@ -109,7 +129,7 @@ const Finance = (() => {
   function cardProfit(x){
     return x.stage==='已结算'&&[x.net,x.cost,x.extra].every(Number.isFinite)?round(x.net-x.cost-x.extra):null
   }
-  function cards(journal){
+  function cards(journal,buys=[]){
     return ['GBP','CNY'].map(c=>{
       const rows=journal.filter(x=>x.currency===c&&x.stage!=='已转明细');
       const items=rows.filter(x=>['单卡','单卡汇总'].includes(x.type)),closed=items.filter(x=>cardProfit(x)!==null);
@@ -119,7 +139,7 @@ const Finance = (() => {
         sold:sum(sold.filter(x=>x.type==='单卡'),x=>x.qty||1),net:sum(items.filter(x=>x.stage==='已结算'),x=>x.net),
         priced:sum(sold.filter(x=>x.price!=null),x=>x.price),unpriced:sold.filter(x=>x.price==null).length,
         gross:sold.length&&sold.every(x=>x.price!==null)?sum(sold,x=>x.price):null,cogs,profit,roi:div(profit,cogs),
-        pool:sum(rows.filter(x=>x.type==='卡盒采购'),x=>x.cost),allocated:sum(items.filter(x=>x.basis==='拆盒分摊'),x=>x.cost||0),
+        pool:round(sum(rows.filter(x=>x.type==='卡盒采购'),x=>x.cost)+(c==='GBP'?transferGBP(buys):0)),allocated:sum(items.filter(x=>x.basis==='拆盒分摊'),x=>x.cost||0),
         pending:items.filter(x=>x.stage!=='持有中'&&cardProfit(x)===null).length};
     })
   }
@@ -131,9 +151,10 @@ const Finance = (() => {
     const amount=(list,key)=>sum(list,x=>toYuan(x,key,fx));
     const paid=list=>list.filter(x=>x.stage==='已结算');
     const pending=single.filter(x=>x.stage==='已成交');
-    const history=amount(base,'cost'),historicGBP=sum(base.filter(x=>x.currency==='GBP'),x=>x.cost);
-    const openedGBP=sum(base.filter(x=>x.currency==='GBP'&&x.basis==='自拆'),x=>x.cost);
-    const boughtGBP=sum(db.buys,x=>x.qty*x.gbp);
+    const movedGBP=transferGBP(db.buys),history=round(amount(base,'cost')+a.transferred);
+    const historicGBP=round(sum(base.filter(x=>x.currency==='GBP'),x=>x.cost)+movedGBP);
+    const openedGBP=round(sum(base.filter(x=>x.currency==='GBP'&&x.basis==='自拆'),x=>x.cost)+movedGBP);
+    const boughtGBP=sum(db.buys,x=>boxQty(x)*x.gbp);
     const stockGBP=round(historicGBP+boughtGBP);
     const stockCNY=sum(base.filter(x=>x.currency==='CNY'),x=>x.cost);
     const {boxIn,singleIn}=cashPeriod(db);
@@ -188,7 +209,7 @@ const Finance = (() => {
     const singleIn=sum(paid.filter(r=>r.kind==='单卡买卖'),r=>r.cny);
     const inflow=round(boxIn+singleIn);
     const rows=journalRows(db),amount=(list,key)=>sum(list,r=>toYuan(r,key,db.plan.fx));
-    const history=amount(rows.filter(r=>r.type==='卡盒采购'&&inTime(r.date)),'cost');
+    const history=round(amount(rows.filter(r=>r.type==='卡盒采购'&&inTime(r.date)),'cost')+a.transferred);
     const singleBuy=amount(rows.filter(r=>['单卡','单卡汇总'].includes(r.type)&&r.basis==='收卡'&&inTime(r.date)),'cost');
     const extra=amount(rows.filter(r=>inTime(r.soldDate||r.date)),'extra');
     const spent=round(history+a.cashOut+singleBuy+extra);
@@ -287,7 +308,15 @@ const Finance = (() => {
         string(r.id);assert(/^[a-zA-Z0-9_-]+$/.test(r.id)&&!ids.has(r.id),'重复记录');ids.add(r.id);
         date(r.date);string(r.channel);
         if(r.file)assert(/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,[a-zA-Z0-9+/=]+$/.test(r.file.data),'凭证格式不支持');
-        if(k==='buys'){qty(r.qty);num(r.gbp,.01);num(r.fx,.0001,1000);num(r.extra)}
+        if(k==='buys'){qty(r.qty);num(r.gbp,.01);num(r.fx,.0001,1000);num(r.extra);
+          if(r.openedDates!==undefined){
+            assert(Array.isArray(r.openedDates)&&r.openedDates.length<=r.qty,'自拆数量不能超过购入盒数。');
+            for(const day of r.openedDates){
+              date(day);
+              assert(day.length===10&&day>=r.date.slice(0,10),'自拆日期不能早于采购日期。');
+            }
+          }
+        }
         if(k==='costs'){num(r.amount,.01);string(r.kind)}
         if(k==='quotes'){num(r.price,.01);string(r.seal);string(r.kind);string(r.currency);
           assert(/^https?:\/\/[^\s]+$/i.test(r.url),'请填写行情来源的 http 或 https 链接');
@@ -338,7 +367,7 @@ const Finance = (() => {
       if(r.date&&r.soldDate)assert(r.date<=r.soldDate,'成交日期不能早于买入日期');
       if(r.file)assert(/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,[a-zA-Z0-9+/=]+$/.test(r.file.data),'不支持此凭证格式');
     }
-    for(const a of cards(db.journal)){
+    for(const a of cards(db.journal,db.buys)){
       const reserved=sum(journalRows(db).filter(x=>x.currency===a.c&&['整盒成交','整盒存量'].includes(x.type)),x=>x.cost||0);
       if(a.pool>0)assert(round(a.allocated+reserved)<=a.pool,'单卡分摊、期初库存与已售整盒货值合计超出同币种历史采购额');
     }
@@ -353,13 +382,13 @@ const Finance = (() => {
     const groups=batches(db);
     assert(report(db).available>=0,'可售库存不足。请先登记实际采购，或减少订单盒数。');
     for(const group of groups){
-      const events=[...group.buys.map(r=>[r.date,r.qty]),...group.orders.filter(active).map(r=>[r.date,-r.qty])].sort((a,b)=>a[0].localeCompare(b[0])||b[1]-a[1]);
+      const events=[...group.buys.map(r=>[r.date,r.qty]),...group.buys.flatMap(r=>(r.openedDates||[]).map(day=>[day+'T23:59',-1])),...group.orders.filter(active).map(r=>[r.date,-r.qty])].sort((a,b)=>a[0].localeCompare(b[0])||b[1]-a[1]);
       let balance=opening(group).qty;
       for(const [d,n] of events){balance+=n;assert(balance>=0,'订单日期早于可用库存，请核对入库时间')}
       if(group.index<groups.length-1)assert(batchStats(group).complete,'此操作会造成已结转批次库存或结算不平，请先撤销结转。');
     }
     return db;
   }
-  return {sales,cashPeriod,projectionDefaults,projection,pendingPlans,mergeChanges,project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
+  return {opened,boxQty,boxCost,transferGBP,changeUse,sales,cashPeriod,projectionDefaults,projection,pendingPlans,mergeChanges,project,opening,batches,batchStats,closeBatch,cards,cardProfit,round,sum,div,defaults,budget,landed,active,gross,revenue,expected,checked,stage,report,validate};
 })();
 if(typeof module!=='undefined') module.exports=Finance;

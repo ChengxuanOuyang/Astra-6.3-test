@@ -122,13 +122,19 @@ const actions=(k,x)=>edit(k,x)+' '+receipt(k,x);
 const downloadButton=()=>btn('export','导出 CSV','download','plain');
 const options=(vs,v)=>vs.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('');
 function inventory(p,b,a){
- return `<div class="deck">${card('本轮入库',a.data.at(-1).qty+' 盒','期初 '+b.old.qty+' · 新入库 '+b.posted+' · 待购 '+b.need+' 盒','box')+card('台账可售库存',a.available+' 盒','本轮占用 '+(a.data.at(-1).qty-a.available)+' 盒','orders','accent')+card('本轮加权单价',money(a.data.at(-1).qty?a.unit:null),a.old.missing?'请补期初总货值':'实付及分摊费用','coin')+card('未结转货值',money(a.goodsCost==null?null:a.goodsCost-a.cogs),'含履约中库存','wallet')}</div>
+ const transferAction=x=>{
+   if(!a.groups.at(-1).buys.includes(x))return '';
+   const open=a.available&&F.boxQty(x)?btn('move:'+x.id,'转为自拆','','link'):'';
+   const undo=F.opened(x)?btn('undoMove:'+x.id,'撤销自拆','','link'):'';
+   return ' '+open+' '+undo;
+ };
+ return `<div class="deck">${card('本轮代购盒数',a.data.at(-1).qty+' 盒','期初 '+b.old.qty+' · 新增代购 '+b.posted+' · 待购 '+b.need+' 盒','box')+card('台账可售库存',a.available+' 盒','本轮占用 '+(a.data.at(-1).qty-a.available)+' 盒','orders','accent')+card('本轮加权单价',money(a.data.at(-1).qty?a.unit:null),a.old.missing?'请补期初总货值':'实付及分摊费用','coin')+card('未结转货值',money(a.goodsCost==null?null:a.goodsCost-a.cogs),'含履约中库存','wallet')}</div>
  ${supplyNote(a,b,true)}
  ${batchLog(a)}
  ${a.old.qty?`<section class="panel">${title('期初库存',chip('已含在历史采购中'))}
  ${table(['来源','期初数量','合计采购成本','凭证','操作'],a.old.rows.map(x=>[esc(x.name),x.qty+' 盒',x.cost==null?'待补小票':currency(x.cost,x.currency),receipt('journal',x),edit('journal',x)]))}
  <p class="fine">首轮期初盒数已纳入库存。编辑时填整笔的合计成本，售出后系统扣减可售量。${b.scheduledQty?'已排期的 '+b.scheduledQty+' 盒请从上方「按小票入库」登记。':''}未排期的 ${b.unscheduled} 盒可直接新增采购。</p></section>`:''}
- <section class="panel">${title('新增采购与凭证',downloadButton())}${table(['入库日期','供应方','盒封','数量','采购单价','实付汇率','附加费','采购成本','操作'],sorted(db.buys).map(x=>[dt(x.date),esc(x.channel),esc(x.seal),x.qty,'£'+fmt(x.gbp),x.fx+(x.fxEstimated?'（参考）':''),money(x.extra),money(F.landed(x)),actions('buys',x)]),'请按真实小票登记入库，预算中的盒数不会自动入账。')}</section>
+ <section class="panel">${title('新增采购与凭证',downloadButton())}${table(['入库日期','供应方','入库盒封','购入 / 转自拆','采购单价','实付汇率','附加费','采购成本','操作'],sorted(db.buys).map(x=>[dt(x.date),esc(x.channel),esc(x.seal),x.qty+' / '+F.opened(x),'£'+fmt(x.gbp),x.fx+(x.fxEstimated?'（参考）':''),money(x.extra),money(F.landed(x)),actions('buys',x)+transferAction(x)]),'请按真实小票登记入库，预算中的盒数不会自动入账。')}</section>
  ${brief(a,p,b)}<section class="panel">${title('定价与盈亏试算',btn('plan','调整预算','adjust','plain'))}
  <div class="slider"><span>成交单价</span><input aria-label="模拟成交单价" id="priceTest" type="range" min="0" max="${Math.max(4000,p.list*1.6,p.price*1.6)}" step="1" value="${p.price}"><b id="trial">${money(p.price)}</b></div>
  <div id="trialTable">${sensitivity(p,p.price)}</div><p class="fine">拖动只改变试算。按预算数量、采购单价和费率比较，不会改写历史订单。</p></section>`
@@ -176,7 +182,7 @@ function orders(p,b,a){
 function investments(v){
  const history=records().filter(x=>x.type==='卡盒采购');
  const open=F.sum(history.filter(x=>x.basis==='自拆'),x=>F.round(x.cost*(x.currency==='GBP'?db.plan.fx:1)));
- const items=[['历史采购',F.round(v.history-open)],['新增自拆',open],['代购入库',v.a.cashBuys],['其余支出',F.round(v.spent-v.history-v.a.cashBuys)]].filter(x=>x[1]>0);
+ const items=[['历史采购',F.round(v.history-open)],['新增自拆',F.round(open+v.a.transferred)],['代购入库',v.a.cashBuys],['其余支出',F.round(v.spent-v.history-v.a.cashBuys)]].filter(x=>x[1]>0);
  return items;
 }
 function cashCharts(v){
@@ -320,6 +326,7 @@ function form(k,id,schedule){
         if(k==='buys'){
           if(data.date>today()&&schedule)throw Error('计划尚未到期，请填实际已付款的采购日期。');
           if(schedule||original?.planId)data.planId=schedule?.id||original.planId;
+          if(original?.openedDates)data.openedDates=original.openedDates;
           if(original?.fxEstimated&&original.fx===data.fx)data.fxEstimated=true;
         }
         if(r.file&&!form.elements.remove?.checked)data.file=r.file;
@@ -406,7 +413,7 @@ function dataCenter(){
 function backup(){download('Camelot-backup-'+today()+'-v'+db.revision+'.json',JSON.stringify(db),'application/json')}
 function exportCSV(){
  const t=F.cashPeriod(db,start,end),a=t.a;
- const arr=page===1?[['入库日期','商店','票号','封膜','盒数','单价GBP','汇率','附加费','总成本','凭证','备注'],...a.old.rows.map(x=>[x.date,x.channel,'期初',x.name,x.qty,'','','',x.cost==null?'':F.round(x.cost*(x.currency==='GBP'?db.plan.fx:1)),x.file?.name,'已包含在历史采购款']),...db.buys.map(x=>[x.date,x.channel,x.ref,x.seal,x.qty,x.gbp,x.fx,x.extra,F.landed(x),x.file?.name,x.note]),...(F.pendingPlans(db).length?[[],['预计日期','待采购商品','剩余盒数','预估单价 GBP','预估小计 GBP（未付）'],...F.pendingPlans(db).map(x=>[x.date,x.name,x.remaining,x.gbp??db.plan.gbp,F.round(x.remaining*(x.gbp??db.plan.gbp))])]:[])]:
+ const arr=page===1?[['入库日期','商店','票号','封膜','盒数','单价GBP','汇率','附加费','总成本','凭证','备注','转自拆盒数','自拆日期','代购盒数（含已售）'],...a.old.rows.map(x=>[x.date,x.channel,'期初',x.name,x.qty,'','','',x.cost==null?'':F.round(x.cost*(x.currency==='GBP'?db.plan.fx:1)),x.file?.name,'已包含在历史采购款',0,'',x.qty]),...db.buys.map(x=>[x.date,x.channel,x.ref,x.seal,x.qty,x.gbp,x.fx,x.extra,F.landed(x),x.file?.name,x.note,F.opened(x),(x.openedDates||[]).join(' / '),F.boxQty(x)]),...(F.pendingPlans(db).length?[[],['预计日期','待采购商品','剩余盒数','预估单价 GBP','预估小计 GBP（未付）'],...F.pendingPlans(db).map(x=>[x.date,x.name,x.remaining,x.gbp??db.plan.gbp,F.round(x.remaining*(x.gbp??db.plan.gbp))])]:[])]:
  page===2?tradeCSV(filtered()):
  page===3?[['日期','平台','类型','金额','备注','凭证'],...db.costs.filter(x=>(!start||x.date>=start)&&(!end||x.date<=end)).map(x=>[x.date,x.channel,x.kind,x.amount,x.note,x.file?.name])]:
  page===5?[['日期','平台','盒封','类型','币种','单盒价格','证据','说明'],...[...markets,...db.quotes].map(x=>[x.date,x.channel,x.seal,x.kind,x.currency,x.price,x.url,x.note])]:
@@ -443,6 +450,23 @@ async function click(a){
  switch(op){
  case 'close':return closePanel();
  case 'edit':return k==='journal'?journalForm(id):form(k,id);
+ case 'move':case 'undoMove':{
+   const b=db.buys.find(x=>x.id===k),undo=op==='undoMove',day=undo?null:today();
+   const next=F.changeUse(db,k,day);
+   const name=undo?'撤销最近一次自拆':'代购转自拆';
+   drawer(name,`<p>${dt(day||b.openedDates.at(-1))}　·　${undo?'退回代购库存':'转入自拆'} 1 盒</p>
+     ${lines([['原采购日期',dt(b.date)],['采购记录',esc(b.ref||b.channel)+' · '+b.qty+' 盒'],['原采购单价',pounds(b.gbp)],['可售库存',F.report(db).available+' → '+F.report(next).available+' 盒'],['新增支出',money(0)]],v=>v)}
+     <p class="fine">保留原采购单据和已付金额。${undo?'仅在误操作时撤销。':'这盒的成本将转入自拆，后续可在单卡页分摊。'}</p>
+     <div class="toolbar">${btn('close','取消')}${btn('confirmMove',undo?'确认撤销':'确认转自拆','box','primary')}</div>`);
+   const submit=panel.querySelector('[data-do="confirmMove"]');
+   submit.onclick=async e=>{
+     e.stopPropagation();submit.disabled=true;
+     try{
+       await commit(next,name+' 1 盒 · '+k);closePanel(true);layout();notify(name+'完成，当前可售 '+F.report(db).available+' 盒');
+     }catch(error){submit.disabled=false;notify(error.message)}
+   };
+   break
+ }
  case 'receivePlan':{
    const schedule=F.pendingPlans(db).find(r=>r.id===k);
    if(schedule)return form('buys',null,schedule);
@@ -482,7 +506,7 @@ async function click(a){
    drawer('原始凭证',`<a href="${url}" download="${esc(f.name)}">下载 · ${esc(f.name)}</a>${f.data.startsWith('data:image/')?`<img alt="凭证" src="${url}" style="width:100%;margin-top:20px">`:`<iframe title="PDF 凭证" src="${url}" style="width:100%;height:68vh"></iframe>`}`);
    panel.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});break}
  case 'delete':{
-   const {k,id}=editing;if(!confirm('确定删除这条记录及所附凭证？'))return;
+   const {k,id}=editing;if(k==='buys'&&F.opened(db.buys.find(b=>b.id===id)))throw Error('请先撤销关联的自拆记录，再删除采购。');if(!confirm('确定删除这条记录及所附凭证？'))return;
    await commit({...db,[k]:db[k].filter(x=>x.id!==id)},'删除'+labels[k]);closePanel(true);layout();break}
  case 'closeBatch':{
    if(!confirm('结转本轮实际库存和收支，并按当前预算开启下一轮？历史订单、单卡与累计现金都将保留。'))return;

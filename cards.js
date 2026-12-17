@@ -8,7 +8,7 @@ const badges=r=>(highCard(r)?chip('大额','warn'):'')+(rareCard(r)?chip('1/1','
 function currency(n,c){return n==null?'—':(n<0?'−':'')+(c==='GBP'?'£':'¥')+fmt(Math.abs(n))}
 function records(){return (db.journal||[]).filter(r=>r.stage!=='已转明细')}
 function singles(){
- const rows=records(),stats=F.cards(rows);
+ const rows=records(),stats=F.cards(rows,db.buys);
  return `<section class="panel">${title('单卡盈亏 · '+F.sales(db).filter(x=>x.kind==='单卡买卖'&&x.net!=null).length+' 笔已结算',btn('newCard','收卡 / 出卡','add','primary'))}
  <p>按币种独立核算。合单按整笔总额登记，填写张数和卡名，卖出时编辑原记录。历史汇总与逐张明细分开，避免重复统计。</p>
  ${table(['币种','持有张数','已售张数¹','已知成交额','净到账','已核销成本','已核销利润','成本回报率','待核记录'],stats.map(x=>[x.c,x.held,rows.some(r=>r.type==='单卡汇总'&&r.currency===x.c&&['已成交','已结算'].includes(r.stage))?(x.sold?x.sold+' + 合单':'合单待补'):x.sold,x.gross!==null?currency(x.gross,x.c):x.unpriced&&x.priced?currency(x.priced,x.c)+'<small>另有 '+x.unpriced+' 笔价格待补</small>':'—',currency(x.net,x.c),currency(x.cogs,x.c),currency(x.profit,x.c),ratio(x.roi),x.pending]))}
@@ -18,10 +18,10 @@ function singles(){
  ${journalTable(rows.filter(x=>(x.type==='单卡'||x.type==='单卡汇总')&&(!highOnly||highCard(x))))}
  <p class="fine">大额单卡按成交总额或净到账中较高者识别，英镑使用预算汇率。请留存卡号、正反面品相、交接证明与结算凭证。高价不等于高利润。</p></section>
  <section class="panel">${title('期初库存与历史收支',btn('newBox','新增原币记录','add','plain'))}
- ${openedCost()}
+ ${openedCost()}${transfers()}
  ${journalTable(rows.filter(x=>x.type==='整盒成交'||x.type==='卡盒采购'||x.type==='整盒存量'))}
  <div class="fxgrid">${stats.map(x=>`<div><small>${x.c} · 卡盒采购池 / 已分摊至单卡</small><b>${currency(x.pool,x.c)} / ${currency(x.allocated,x.c)}</b></div>`).join('')}</div>
- <p class="fine">仅将已拆盒的可归属成本分给单卡。未拆库存和已售整盒的货值单独保留。采购池为历史控制总数，不直接计入单卡损益。拆分汇总时，先将原汇总标为“已转明细”，再录逐张记录。</p></section>
+ <p class="fine">仅将已拆盒的可归属成本分给单卡。未拆库存和已售整盒的货值单独保留。采购池包含从代购库存转入的自拆成本，不直接计入单卡损益。拆分汇总时，先将原汇总标为“已转明细”，再录逐张记录。</p></section>
  <section class="panel">${title('核算方法')}<p>单卡利润 = 平台净到账 − 收卡成本或拆盒分摊 − 自付运费等额外费用。平台已经扣掉的佣金不要再填。按每盒所有卡的参考市值占比分摊整盒成本，保留未售卡的份额。同一批次不得既在整盒台账结转，又在单卡页重复扣成本。</p><p class="fine">跨币交易请按银行结汇记录统一成本与收入币种，再在备注中保留原币和汇率。每次转入正式台账前先备份。整盒存量代表期初数量。订单自动占用库存，出售后无需修改期初记录。</p></section>`
 }
 function journalTable(rows){

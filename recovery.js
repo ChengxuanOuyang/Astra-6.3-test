@@ -51,7 +51,7 @@ function runway(v){
  return `<section class="panel runway">${title('整轮预算与回本周期 · 含预留费用',btn('movie','批次推演','play','plain'))}
  <div class="round-settings"><span>按批次预算计算　售价 ${money(p.price,0)} · 进价 ${pounds(p.gbp)} · 含包装、售后和杂费</span>${btn('plan','调整预算','adjust','plain')}</div>
  <div class="road">
- ${step('01　代购计划 · '+b.qty+' 盒',(b.old.qty?'期初 '+b.old.qty+' + ':'')+(b.posted?'已购 '+b.posted+' + ':'')+'待购 '+b.need+' 盒','当前可售 '+v.a.available+' 盒 · 本轮占用 '+v.occupied+' 盒')}
+ ${step('01　代购计划 · '+b.qty+' 盒',(b.old.qty?'期初 '+b.old.qty+' + ':'')+(b.posted?'代购 '+b.posted+' + ':'')+'待购 '+b.need+' 盒','当前可售 '+v.a.available+' 盒 · 本轮占用 '+v.occupied+' 盒')}
  ${step('02　本轮待购总额',pounds(b.addGBP),(b.scheduledQty?'含排期 '+pounds(b.scheduledGBP)+' · ':'')+'购齐后累计 '+funded(v,b.addGBP))}
  ${step('03　'+sale,signed(after),'预计新增净现金 '+money(v.additional))}
  ${step('04　之后还需几轮',or,watch)}
@@ -73,30 +73,36 @@ function batchLog(a){
 }
 function openedCost(){
  const rows=records(),fx=db.plan.fx,base=rows.filter(x=>x.type==='卡盒采购');
- if(!base.length)return '';
+ const moved=F.transferGBP(db.buys);
+ if(!base.length&&!moved)return '';
  const value=rs=>F.sum(rs,r=>(r.cost||0)*(r.currency==='GBP'?fx:1));
  const sealed=rows.filter(r=>r.type==='整盒存量'),sold=rows.filter(r=>r.type==='整盒成交');
  const gbp=rs=>F.sum(rs,r=>(r.cost||0)/(r.currency==='GBP'?1:fx));
  const estimated=F.sum(sealed.filter(r=>r.cost==null),r=>r.qty)*db.plan.gbp;
- const residual=F.round(gbp(base)-gbp(sealed)-gbp(sold)-estimated);
+ const residual=F.round(gbp(base)+moved-gbp(sealed)-gbp(sold)-estimated);
  const logged=base.filter(x=>x.basis==='自拆');
- const gross=value(base),unverified=[...sealed,...sold].some(r=>r.cost===null);
+ const gross=F.round(value(base)+F.report(db).transferred),unverified=[...sealed,...sold].some(r=>r.cost===null);
  const pool=F.round(gross-value(sealed)-value(sold));
  const openCards=rows.filter(r=>r.basis==='拆盒分摊'&&['单卡汇总','单卡'].includes(r.type));
  const receipts=F.sum(openCards.filter(r=>r.stage==='已结算'),r=>(r.net||0)*(r.currency==='GBP'?fx:1));
  const unvalued=rs=>rs.some(r=>r.cost===null);
- return `${logged.length?`<p class="bridge">已单列自拆采购 <b>${pounds(gbp(logged))}</b>　｜　按剩余成本归自拆${unverified?'暂估':''} <b>${pounds(residual)}</b><br>期初未定价库存按每盒 ${pounds(db.plan.gbp)} 试算。历史已售盒进价未填时，其成本暂留在余额中，补齐后自动扣除。</p>`:''}<details class="math"><summary>历史自拆成本 · ${unverified?'待补整盒进价':pool<0?'请核对成本':money(pool)}　｜　自拆卡净到账 ${money(receipts)}</summary>
- ${lines([['历史卡盒总采购',gross],['减 · 期初未拆盒成本',unvalued(sealed)?null:value(sealed)],['减 · 历史已售整盒成本',unvalued(sold)?null:value(sold)],['剩余自拆成本估算',unverified||pool<0?null:pool]])}
+ return `${logged.length||moved?`<p class="bridge">已单列自拆采购 <b>${pounds(F.round(gbp(logged)+moved))}</b>　｜　按剩余成本归自拆${unverified?'暂估':''} <b>${pounds(residual)}</b><br>期初未定价库存按每盒 ${pounds(db.plan.gbp)} 试算。历史已售盒进价未填时，其成本暂留在余额中，补齐后自动扣除。</p>`:''}<details class="math"><summary>历史自拆成本 · ${unverified?'待补整盒进价':pool<0?'请核对成本':money(pool)}　｜　自拆卡净到账 ${money(receipts)}</summary>
+ ${lines([['历史采购及代购转自拆',gross],['减 · 期初未拆盒成本',unvalued(sealed)?null:value(sealed)],['减 · 历史已售整盒成本',unvalued(sold)?null:value(sold)],['剩余自拆成本估算',unverified||pool<0?null:pool]])}
  <p class="fine">假定其余历史卡盒均已自拆。请在下方补齐两类整盒的实际购入总额，未核实金额留空。外购单卡单独核算。此处只拆分已付款项，不会增加累计支出。</p></details>`;
+}
+function transfers(){
+ const moves=sorted(db.buys.flatMap(b=>(b.openedDates||[]).map(date=>({date,b}))));
+ if(!moves.length)return '';
+ return `<h3>代购转自拆 · ${moves.length} 盒</h3>${table(['自拆日期','采购日期','来源','转出数量','原采购单价','新增支出'],moves.map(({date,b})=>[dt(date),dt(b.date),esc(b.ref||b.channel),'1 盒',pounds(b.gbp),money(0)]))}`;
 }
 function supplyNote(a,b,detail=false){
  const plans=F.pendingPlans(db),opened=records().filter(x=>x.type==='卡盒采购'&&x.basis==='自拆');
- if(!plans.length&&(!detail||!opened.length))return '';
+ if(!plans.length&&(!detail||(!opened.length&&!db.buys.some(F.opened))))return '';
  const planned=F.sum(plans,x=>x.remaining);
  const body=plans.length?`<div class="bridge">${plans.map(x=>dt(x.date)+' · '+esc(x.name)+'　'+x.remaining+' 盒 × '+pounds(x.gbp??db.plan.gbp)+' ＝ <b>'+pounds(F.round(x.remaining*(x.gbp??db.plan.gbp)))+'</b>（预估）').join('<br>')}<br>预计到货后可售 <b>${a.available+planned} 盒</b>，距 ${db.plan.qty} 盒目标还差 ${b.unscheduled} 盒。排期金额已计入采购预算，付款入库后转为实支。 ${detail?'':btn('nav1','采购库存','arrow','link')}</div>`:'';
  if(!detail)return body;
  return `<section class="panel">${title('代购计划与自拆记录')}${body}
  ${plans.map(x=>`<div class="toolbar">${btn('receivePlan:'+x.id,dt(x.date)+' · 按小票入库','add','primary')}${btn('estimatePlan:'+x.id,'修改预估单价','adjust','plain')}${btn('dropPlan:'+x.id,'取消计划','','plain')}</div>`).join('')}
- ${opened.length?journalTable(opened):''}
+ ${transfers()}${opened.length?journalTable(opened):''}
  <p class="fine">自拆采购已包含在项目总投入内，单卡后续分摊不再扣现金。待购物品实际买到后按小票入库一次。</p></section>`;
 }
